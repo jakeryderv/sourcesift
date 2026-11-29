@@ -81,6 +81,43 @@ reference month. BLS figures come from its public API without a key, which
 allows about 25 requests a day from one address. The 12-month change in a BLS
 price or earnings series is computed by SourceSift from the values retrieved.
 
+### Research literature
+
+The `literature` source searches research papers so that a news report can be
+set beside the research it describes. One query goes to two public indexes that
+need no key: [Europe PMC](https://europepmc.org/) (journal articles and
+preprints, strongest in the life sciences) and
+[arXiv](https://arxiv.org/) (preprints in physics, mathematics, computing, and
+related fields). Their results are merged, up to six papers a search.
+
+| Parameter | Meaning |
+|---|---|
+| `query` | Topic words, or the title or DOI of one paper to look it up |
+| `kind` | `any` (default) or `reviews`: reviews, systematic reviews, and meta-analyses only |
+| `order` | `relevance` (default), `most_cited`, or `newest` |
+| `since_year` | Leave out earlier papers |
+
+Each paper is evidence of the kind `paper`: its title, authors, journal, year,
+kind of study, citation count, and abstract, cited like any other evidence. A
+paper is kept whatever the request's date window, and a request limited to named
+publications can still search papers, because research is read alongside the
+news rather than in place of it.
+
+What this does not do:
+
+- **Abstracts only.** The full text of a paper is never read. Each paper's
+  reference says so, and says when it is a preprint or has been retracted.
+- **A small sample.** A search returns a few papers, not a field. Finding no
+  paper is not evidence about a claim, and the model is told to say that the
+  search found nothing instead.
+- **No verdict.** The model reports how each paper relates to a claim
+  (consistent with it, contradicts it, does not address it, or the report
+  overstates it) and does not rule a claim true or false.
+- **Uneven coverage.** Europe PMC is partial outside the life sciences, and
+  arXiv holds only what its communities post. A sorted search (`most_cited` or
+  `newest`) requires every distinctive word in the title or abstract; arXiv is
+  not asked for reviews or citation order, which it cannot provide.
+
 ### Robots rules and public APIs
 
 A `robots.txt` file tells crawlers which pages not to collect. Some public data
@@ -88,7 +125,8 @@ APIs disallow all crawlers on their API host while documenting that host for
 programs to call. A data source can therefore declare the API hosts it calls, and
 requests to exactly those hosts skip the robots check. The weather source
 does (`api.open-meteo.com` and `geocoding-api.open-meteo.com`), and so does the
-Bureau of Labor Statistics source (`api.bls.gov`). Feeds, articles,
+Bureau of Labor Statistics source (`api.bls.gov`) and the literature source
+(`www.ebi.ac.uk` and `export.arxiv.org`). Feeds, articles,
 discovery, and every other host are still checked, and address checks, size
 limits, timeouts, and the request budget apply to every request.
 

@@ -27,7 +27,7 @@ files = ["project.md"]          # optional background documents
 [limits]
 max_input_bytes = 131072
 max_context_files = 16
-timeout_seconds = 120
+timeout_seconds = 240
 max_output_tokens = 8192
 ```
 
@@ -140,10 +140,10 @@ All are `[limits]` settings. Existing input limits above remain unchanged.
 
 | Setting | Default | Meaning |
 |---|---:|---|
-| `timeout_seconds` | 120 | Total wall-clock timeout for model and retrieval |
+| `timeout_seconds` | 240 | Total wall-clock timeout for model and retrieval |
 | `max_output_tokens` | 8192 | Per-model-response output/reasoning budget |
-| `max_model_requests` | 6 | All calls, including tool continuations and citation repair |
-| `max_tool_calls` | 8 | Total agent tool calls |
+| `max_model_requests` | 10 | All calls, including tool continuations and citation repair |
+| `max_tool_calls` | 14 | Total agent tool calls |
 | `max_sources` | 3 | Distinct registered sources attempted |
 | `max_items` | 30 | Distinct evidence items retained |
 | `max_items_per_source` | 10 | Accepted entries per source, most recent dated first |

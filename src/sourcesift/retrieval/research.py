@@ -293,7 +293,11 @@ class Research:
             self.note("A queried source is unknown, disabled, or not queryable.")
             return self._reply()
         only = [self.registry.resolve(name) for name in self.only or ()]
-        if self.only and source.id not in {s.id for s in only if s is not None}:
+        if (
+            self.only
+            and not data_source.literature
+            and source.id not in {s.id for s in only if s is not None}
+        ):
             self.note("A source outside the requested publications was skipped.")
             return self._reply()
         try:
@@ -321,6 +325,8 @@ class Research:
             )
             if not result.evidence:
                 self.note(f"{source.name}: the query returned no records.")
+            for problem in result.notes:
+                self.note(f"{source.name}: {problem}")
             ids = []
             for record in list(result.evidence)[:limit]:
                 item = ParsedItem(
@@ -330,7 +336,14 @@ class Research:
                     record.author,
                     record.published_at,
                 )
-                if self._add(item, record.page, source.id, "api_record"):
+                if self._add(
+                    item,
+                    record.page,
+                    source.id,
+                    record.kind,
+                    publisher=record.publisher,
+                    limitations=record.limitations,
+                ):
                     ids.append(self.evidence[item.url].id)
             tables = tuple(t for t in result.tables if isinstance(t, Table))
             if ids and tables:
@@ -696,15 +709,22 @@ class Research:
         item: ParsedItem,
         page: Page,
         source_id: str | None,
-        kind: Literal["feed_summary", "article", "api_record"],
+        kind: Literal["feed_summary", "article", "api_record", "paper"],
         *,
         replacing: str | None = None,
+        publisher: str | None = None,
+        limitations: tuple[str, ...] = (),
     ) -> bool:
         assert self.window is not None
         date = item.published_at or item.updated_at
-        if date is not None and (
-            date > self.window.end
-            or (self.window.start is not None and date < self.window.start)
+        # The date window is about news; a paper is evidence whenever it appeared.
+        if (
+            kind != "paper"
+            and date is not None
+            and (
+                date > self.window.end
+                or (self.window.start is not None and date < self.window.start)
+            )
         ):
             self.note(
                 "Entries outside the requested date window were excluded; feeds do not provide archive search."
@@ -744,8 +764,8 @@ class Research:
             return False
         text = item.text[: min(limits.max_item_chars, remaining)]
         warnings = []
-        if date is None and kind == "api_record":
-            # A data record states its own reporting period in its text.
+        if date is None and kind in {"api_record", "paper"}:
+            # A data record or paper states its own period or year in its text.
             pass
         elif date is None:
             warnings.append(
@@ -761,13 +781,14 @@ class Research:
             warnings.append(
                 "Only the feed summary was retrieved, not the full article."
             )
+        warnings += [" ".join(note.split())[:300] for note in limitations[:4]]
         reference = Evidence(
             id=existing.id if existing else f"S{self._next_id}",
             title=item.title,
             url=item.url,
             requested_url=page.requested_url,
             retrieved_from=page.url,
-            publisher=hostname(item.url),
+            publisher=" ".join((publisher or "").split())[:200] or hostname(item.url),
             source_id=source_id,
             author=item.author,
             published_at=item.published_at,

@@ -98,6 +98,19 @@ period, since, or top arguments. make_figure takes the same arguments, for
 example period='month', combine='last' for month-end values. You cannot see
 rows you have not read: never state a value that is not in evidence text or a
 read_table reply.
+The literature source finds research papers (evidence of kind "paper"). Search
+it in a researcher's terms for the subject, not in a news report's wording. To
+compare a report with research, first look up the study it describes (its title
+or DOI, or its topic with order='newest'), then search again with
+kind='reviews', order='most_cited' for the established view of the field. Say
+how each paper relates to a claim: consistent with it, contradicts it, does not
+address it, or the report overstates it (an association told as a cause, animal
+or laboratory work told as applying to people, a preprint told as settled, an
+effect given without its size or uncertainty). Name the kind of study, its
+year, and whether it is a preprint. You read abstracts only, and a search
+returns a small sample: never give a verdict that a claim is true or false, and
+never treat finding no paper as evidence about the claim; say the search found
+nothing. Skip papers that are off the subject instead of citing them.
 A tool reply's evidence lists only items that are new or changed since the last
 reply; unchanged_evidence_ids names earlier items that remain valid and citable.
 After research, read_article can retrieve details from returned links. Use it when
