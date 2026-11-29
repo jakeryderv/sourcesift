@@ -150,8 +150,10 @@ What this does not do:
   overstates it) and does not rule a claim true or false.
 - **Uneven coverage.** Europe PMC is partial outside the life sciences, and
   arXiv holds only what its communities post. A sorted search (`most_cited` or
-  `newest`) requires every distinctive word in the title or abstract; arXiv is
-  not asked for reviews or citation order, which it cannot provide.
+  `newest`) requires every distinctive word in the title or abstract, ignoring
+  common words and years; when nothing matches, the closest papers by relevance
+  are returned with a note. arXiv is not asked for reviews or citation order,
+  which it cannot provide. A Europe PMC request that fails is tried once more.
 
 ### Robots rules and public APIs
 
