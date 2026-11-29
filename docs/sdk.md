@@ -154,6 +154,10 @@ for figure in result.figures:
   Use it for a documented public API whose terms allow programmatic use.
 - Raise `sourcesift.retrieval.urls.RetrievalError` for a failure the user should
   see as a note.
+- A source of research papers passes `literature=True` to `@source` and returns
+  each `Record` with `kind="paper"`, a `publisher` (the journal), and any
+  `limitations` to show with its citations. Papers are kept whatever the date
+  window. `SourceResult(records, notes=[...])` reports a partial failure.
 
 Loading source files from configuration and discovering installed plugins are
 planned.

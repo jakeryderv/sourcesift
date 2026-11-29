@@ -117,7 +117,7 @@ Publisher restrictions, missing dates, and partial coverage appear as notes.
 An unsuccessful retrieval returns an inability to verify information (exit `0`),
 with no invented current-news briefing. A model failure still exits `1`.
 
-The default total timeout is 120 seconds. For longer research requests, increase
+The default total timeout is 240 seconds. For longer research requests, increase
 `[limits].timeout_seconds` in configuration; the live evaluation uses 180 seconds.
 
 ## Web app

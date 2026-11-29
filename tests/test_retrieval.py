@@ -222,7 +222,7 @@ def test_normalization_idempotent(query):
 
 def test_registry_settings_and_sdk_registration(tmp_path):
     registry = SourceRegistry(BUILTIN_CATALOG)
-    assert len(registry.list()) == 33 and len(BUILTIN_SOURCES) == 29
+    assert len(registry.list()) == 34 and len(BUILTIN_SOURCES) == 29
     # Publishers that refuse article retrieval are registered as summaries only.
     assert {s.id for s in registry.list() if s.capabilities == ("feed",)} == {
         "al-jazeera",
@@ -233,7 +233,7 @@ def test_registry_settings_and_sdk_registration(tmp_path):
     live = {s.id for s in registry.list() if "query" in s.capabilities}
     assert (
         live
-        == {"hacker-news", "us-treasury", "bls", "weather"}
+        == {"hacker-news", "us-treasury", "bls", "weather", "literature"}
         == set(builtin_toolkit().sources)
     )
     assert all(
@@ -1623,3 +1623,265 @@ async def test_bls_returns_a_monthly_series_and_a_computed_change():
         assert problem in " ".join(refused["limitations"])
     invalid = await failed.query_source("bls", {"series": "gdp"})
     assert "error" in invalid or invalid["limitations"]
+
+
+EUROPE_PMC = {
+    "resultList": {
+        "result": [
+            {
+                "id": "30798883",
+                "source": "MED",
+                "doi": "10.1016/j.mrrev.2019.02.001",
+                "title": "Exposure to <i>glyphosate</i> and risk for lymphoma: A meta-analysis.",
+                "authorString": ", ".join(f"Author {n}" for n in range(1, 11)) + ".",
+                "journalInfo": {"journal": {"title": "Mutation research"}},
+                "pubYear": "2019",
+                "firstPublicationDate": "2019-02-10",
+                "pubTypeList": {
+                    "pubType": [
+                        "Meta-Analysis",
+                        "Research Support, N.I.H., Extramural",
+                        "Journal Article",
+                    ]
+                },
+                "abstractText": "<h4>Background</h4>Risk rose by <b>41%</b>."
+                + " x" * 2000,
+                "citedByCount": 167,
+            },
+            {
+                "id": "PPR1",
+                "source": "PPR",
+                "title": "A preprint with no DOI or abstract",
+                "pubTypeList": {"pubType": ["Preprint"]},
+                "bookOrReportDetails": {"publisher": "medRxiv"},
+            },
+            {
+                "id": "9",
+                "source": "MED",
+                "doi": "10.1/retracted",
+                "title": "Shared title",
+                "pubTypeList": {
+                    "pubType": ["Retracted Publication", "research-article"]
+                },
+                "abstractText": "Withdrawn.",
+            },
+            {"title": "No identifier"},
+            "not a record",
+        ]
+    }
+}
+ARXIV = """<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+  <entry>
+    <id>http://arxiv.org/abs/2404.18742v2</id>
+    <title>Satellite constellations
+      and astronomy</title>
+    <summary>Trails affect images.</summary>
+    <published>2024-04-29T12:00:00Z</published>
+    <author><name>Ana Writer</name></author>
+    <arxiv:primary_category term="astro-ph.IM"/>
+    <arxiv:journal_ref>Astron. J. 1 (2025)</arxiv:journal_ref>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/1001.00001v1</id>
+    <title>Shared title</title>
+    <summary>A duplicate of an indexed paper.</summary>
+    <published>2010-01-01T00:00:00Z</published>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/2501.00002v1</id>
+    <title>Unpublished work</title>
+    <summary>New.</summary>
+    <published>2025-01-02T00:00:00Z</published>
+  </entry>
+  <entry><id>https://example.com/elsewhere</id><title>Not arXiv</title></entry>
+</feed>"""
+
+
+def literature_fetcher(europe_pmc=EUROPE_PMC, arxiv=ARXIV):
+    fetcher = AsyncMock()
+    calls = []
+
+    async def get(url, **options):
+        calls.append((url, options))
+        body = arxiv if "arxiv.org" in url else europe_pmc
+        if isinstance(body, RetrievalError):
+            raise body
+        if "arxiv.org" in url:
+            return page(body, url, "application/atom+xml")
+        return page(json.dumps(body), url, "application/json")
+
+    fetcher.get.side_effect = get
+    return fetcher, calls
+
+
+@pytest.mark.asyncio
+async def test_literature_returns_papers_from_both_indexes_as_evidence():
+    from urllib.parse import parse_qs, urlsplit
+
+    from sourcesift.artifacts import csl_reference
+    from sourcesift.builtin import literature
+
+    registry = SourceRegistry([literature.source])
+    fetcher, calls = literature_fetcher()
+    run = Research(
+        Settings(), registry, fetcher, "check a claim", toolkit=Toolkit([literature])
+    )
+    reply: Any = await run.query_source(
+        "literature", {"query": "What is the impact of satellites on astronomy?"}
+    )
+    # Both are documented public APIs, so robots.txt is not consulted for them.
+    assert [options for _, options in calls] == [{"robots": False}] * 2
+    asked = [parse_qs(urlsplit(url).query) for url, _ in calls]
+    assert asked[0]["query"] == ["What is the impact of satellites on astronomy"]
+    # Six papers a search, fewer than a feed's items: abstracts are long.
+    assert asked[0]["pageSize"] == ["6"] and "sort" not in asked[0]
+    # arXiv matches every word, so common words are left out.
+    assert asked[1]["search_query"] == [
+        "all:impact AND all:satellites AND all:astronomy"
+    ]
+    assert asked[1]["sortBy"] == ["relevance"]
+
+    found = {item["title"]: item for item in reply["evidence"]}
+    # The two indexes alternate, and a paper both hold appears once.
+    assert list(found) == [
+        "Exposure to glyphosate and risk for lymphoma: A meta-analysis",
+        "Satellite constellations and astronomy",
+        "A preprint with no DOI or abstract",
+        "Unpublished work",
+        "Shared title",
+    ]
+    paper = found["Exposure to glyphosate and risk for lymphoma: A meta-analysis"]
+    assert paper["kind"] == "paper" and paper["publisher"] == "Mutation research"
+    assert paper["url"] == "https://doi.org/10.1016/j.mrrev.2019.02.001"
+    # A paper from 2019 is kept although the window is the last seven days.
+    assert paper["published_at"].startswith("2019-02-10")
+    assert paper["author"].endswith("Author 8 et al")
+    assert paper["text"].startswith(
+        "Meta-Analysis in Mutation research (2019). Published in a journal.\n"
+        "Authors: Author 1,"
+    )
+    assert "Cited by 167 papers" in paper["text"]
+    assert "Abstract: Background Risk rose by 41%" in paper["text"]
+    assert "<" not in paper["text"] and len(paper["text"]) < 2800
+    assert paper["limitations"] == ["Only the abstract was read, not the full paper."]
+
+    preprint = found["A preprint with no DOI or abstract"]
+    assert preprint["url"] == "https://europepmc.org/article/PPR/PPR1"
+    assert preprint["publisher"] == "medRxiv" and preprint["published_at"] is None
+    assert preprint["limitations"] == [
+        "The index holds no abstract for this paper; only its details were read.",
+        "Preprint: not peer reviewed.",
+    ]
+    assert "This paper has been retracted." in found["Shared title"]["limitations"]
+    assert found["Shared title"]["url"] == "https://doi.org/10.1/retracted"
+
+    published = found["Satellite constellations and astronomy"]
+    assert published["url"] == "https://arxiv.org/abs/2404.18742"
+    assert published["publisher"] == "arXiv" and published["author"] == "Ana Writer"
+    assert "published as: Astron. J. 1 (2025)" in published["text"]
+    assert published["limitations"] == [
+        "Only the abstract was read, not the full paper."
+    ]
+    assert "Preprint: not peer reviewed." in found["Unpublished work"]["limitations"]
+
+    (reference,) = run.references(f"Risk rose [{paper['id']}].")
+    assert csl_reference(reference)["type"] == "article-journal"
+    assert csl_reference(reference)["container-title"] == "Mutation research"
+
+
+@pytest.mark.asyncio
+async def test_literature_narrows_sorted_searches_and_looks_up_one_paper():
+    from urllib.parse import parse_qs, urlsplit
+
+    from sourcesift.builtin import literature
+
+    registry = SourceRegistry([literature.source])
+
+    async def ask(params, **bodies):
+        fetcher, calls = literature_fetcher(**bodies)
+        run = Research(
+            Settings(), registry, fetcher, "x", toolkit=Toolkit([literature])
+        )
+        reply: Any = await run.query_source("literature", params)
+        return reply, [parse_qs(urlsplit(url).query) for url, _ in calls]
+
+    # Established reviews: every distinctive word in the title or abstract, most
+    # cited first, with search syntax in the query not passed on.
+    # arXiv has no citation counts or review filter, so it is not asked.
+    _, (asked,) = await ask(
+        {
+            "query": 'risk of "lymphoma") OR x',
+            "kind": "reviews",
+            "order": "most_cited",
+            "since_year": 2015,
+        }
+    )
+    assert asked["query"] == [
+        (
+            "((TITLE_ABS:risk AND TITLE_ABS:lymphoma AND TITLE_ABS:x)"
+            ' AND (PUB_TYPE:"Review" OR PUB_TYPE:"Systematic Review" OR'
+            ' PUB_TYPE:"Meta-Analysis")) AND PUB_YEAR:[2015 TO 3000]'
+        )
+    ]
+    assert asked["sort"] == ["CITED desc"]
+
+    reply, asked = await ask(
+        {"query": "satellites", "order": "newest", "since_year": 2020}
+    )
+    assert asked[0]["sort"] == ["P_PDATE_D desc"]
+    assert asked[1]["sortBy"] == ["submittedDate"]
+    # arXiv has no year filter, so older papers are dropped after the search.
+    assert "Shared title" in [item["title"] for item in reply["evidence"]]
+    assert all(
+        item["published_at"] is None or item["published_at"] >= "2020"
+        for item in reply["evidence"]
+        if item["publisher"] == "arXiv"
+    )
+
+    # A DOI looks up that one paper, in Europe PMC only.
+    _, (asked,) = await ask(
+        {"query": "see https://doi.org/10.1016/S0140-6736(20)30367-6."}
+    )
+    assert asked["query"] == ['DOI:"10.1016/S0140-6736(20)30367-6"']
+
+    # One index failing leaves the other's papers, with a note.
+    reply, _ = await ask(
+        {"query": "satellites"}, europe_pmc=RetrievalError("HTTP 503.")
+    )
+    assert [item["publisher"] for item in reply["evidence"]] == ["arXiv"] * 3
+    assert "Research literature: Europe PMC: HTTP 503." in reply["limitations"]
+    # Both failing, or a bad request, returns no evidence.
+    reply, _ = await ask(
+        {"query": "satellites"},
+        europe_pmc=RetrievalError("HTTP 503."),
+        arxiv=RetrievalError("timed out."),
+    )
+    assert reply["evidence"] == []
+    assert any(
+        "Europe PMC: HTTP 503. arXiv: timed out." in n for n in reply["limitations"]
+    )
+    reply, asked = await ask({"query": "ab"})
+    assert "Invalid params for literature" in reply["error"] and asked == []
+
+
+@pytest.mark.asyncio
+async def test_a_request_limited_to_named_publications_can_still_search_papers():
+    from sourcesift.builtin import hacker_news, literature
+
+    toolkit = Toolkit([literature, hacker_news])
+    registry = SourceRegistry([SOURCE, literature.source, hacker_news.source])
+    fetcher, calls = literature_fetcher()
+    run = Research(Settings(), registry, fetcher, "x", toolkit=toolkit)
+    run.window = make_window("recent", Settings(), run.now)
+    run.only = (SOURCE.name,)
+    # Another outlet's data would be a substitute for the named one; research
+    # papers are read alongside it.
+    refused: Any = await run.query_source("hacker-news", {})
+    assert refused["evidence"] == [] and calls == []
+    assert (
+        "A source outside the requested publications was skipped."
+        in refused["limitations"]
+    )
+    reply: Any = await run.query_source("literature", {"query": "satellites"})
+    assert len(reply["evidence"]) == 5

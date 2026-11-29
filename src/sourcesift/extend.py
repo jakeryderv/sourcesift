@@ -8,7 +8,7 @@ can do anything the process can.
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -21,7 +21,13 @@ from sourcesift.sources import Source
 
 @dataclass(frozen=True)
 class Record:
-    """Text for the model to read and cite, with the page it was read from."""
+    """Text for the model to read and cite, with the page it was read from.
+
+    ``kind`` is ``"paper"`` for a research paper, which is kept whatever the
+    request's date window. ``publisher`` names where it appeared (a journal, for
+    example) when that is not the host in ``url``. ``limitations`` are notes
+    shown with every citation of the record.
+    """
 
     title: str
     url: str
@@ -29,14 +35,21 @@ class Record:
     page: Page
     author: str | None = None
     published_at: datetime | None = None
+    publisher: str | None = None
+    kind: Literal["api_record", "paper"] = "api_record"
+    limitations: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class SourceResult:
-    """One fetch: evidence to cite and, optionally, the same data as tables."""
+    """One fetch: evidence to cite and, optionally, the same data as tables.
+
+    ``notes`` report what could not be retrieved when the rest could.
+    """
 
     evidence: Sequence[Record]
     tables: Sequence[Table] = ()
+    notes: Sequence[str] = ()
 
 
 @dataclass(frozen=True)
@@ -60,6 +73,9 @@ class DataSource:
     params: type[BaseModel]
     fetch: Fetch
     api_hosts: tuple[str, ...] = ()
+    # Research literature is read alongside news, so a request limited to named
+    # publications still allows it.
+    literature: bool = False
 
     def bounded(
         self, get: Callable[..., Awaitable[Page]]
@@ -91,12 +107,15 @@ def source(
     geography: str = "Unspecified",
     aliases: tuple[str, ...] = (),
     api_hosts: tuple[str, ...] = (),
+    literature: bool = False,
 ) -> Callable[[Fetch], DataSource]:
     """Turn ``async def fetch(params, context) -> SourceResult`` into a data source.
 
     ``params`` is validated before the function runs; its field descriptions are
     what the model sees. ``api_hosts`` names hosts of documented public APIs whose robots.txt is not
     consulted; list one only when the service's terms allow programmatic use.
+    ``literature`` marks a source of research papers, which a request limited to
+    named publications may still query.
     """
     entry = Source(
         id=id,
@@ -108,7 +127,7 @@ def source(
         aliases=aliases,
         capabilities=("query",),
     )
-    return lambda fetch: DataSource(entry, params, fetch, api_hosts)
+    return lambda fetch: DataSource(entry, params, fetch, api_hosts, literature)
 
 
 class Toolkit:

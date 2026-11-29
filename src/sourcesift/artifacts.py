@@ -165,7 +165,7 @@ def csl_reference(ref: Reference) -> dict[str, object]:
     """One reference as CSL JSON, the bibliography format Quarto reads."""
     entry: dict[str, object] = {
         "id": ref.id,
-        "type": "webpage",
+        "type": "article-journal" if ref.kind == "paper" else "webpage",
         "title": " ".join(ref.title.split()),
         "URL": ref.url,
         "container-title": ref.publisher,

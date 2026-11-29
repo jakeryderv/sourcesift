@@ -66,6 +66,8 @@ def describe_call(
     elif tool == "query_source":
         name = _listing(_names(registry, [arguments.get("source_id", "a source")]))
         title = f"Getting data from {name}"
+        if arguments.get("source_id") == "literature":
+            title = "Searching research papers"
         params = arguments.get("params")
         if isinstance(params, dict):
             lines += [f"{_short(k, 40)}: {_short(v, 80)}" for k, v in params.items()]
