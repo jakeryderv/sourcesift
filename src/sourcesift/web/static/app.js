@@ -454,6 +454,131 @@ async function send(prompt) {
   }
 }
 
+// ---- News: recent science stories, grouped across outlets -------------------
+
+const news = { data: null, view: "", loading: false, error: "" };
+
+async function loadNews(refresh = false) {
+  news.loading = true;
+  news.error = "";
+  renderNews();
+  try {
+    news.data = await (await api(`/api/news${refresh ? "?refresh=1" : ""}`)).json();
+  } catch (error) { news.error = error.message; }
+  news.loading = false;
+  renderNews();
+}
+
+// One readable report per outlet. Only outlet names from the catalog and links go
+// into the question: a headline is the outlet's text, not the reader's.
+function storyReports(story) {
+  const first = new Map();
+  for (const item of story.headlines) {
+    if (item.readable && safeUrl(item.url) && !first.has(item.source_id)) first.set(item.source_id, item);
+  }
+  return [...first.values()].slice(0, 5);
+}
+
+function storyPrompt(story) {
+  const reports = storyReports(story);
+  const names = reports.map((item) => item.source);
+  const listed = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  const lead = reports.length > 1
+    ? `Compare how ${listed} report this story, then set their claims beside the research literature.`
+    : `Read this report from ${listed} and set its claims beside the research literature.`;
+  const unread = [...new Set(story.headlines.filter((item) => !item.readable).map((item) => item.source))];
+  const note = unread.length ? `\n${unread.join(" and ")} also reported it, but only as a feed summary that cannot be read here.` : "";
+  return `${lead}\n${reports.map((item) => `- ${item.source}: ${item.url}`).join("\n")}${note}`;
+}
+
+async function openStory(story) {
+  if (state.busy || !state.session) return;
+  const first = state.turns === 0;
+  await send(storyPrompt(story));
+  // Name the chat after the story instead of the generated question.
+  if (!first || !state.saving || state.turns !== 1) return;
+  try {
+    const title = story.title.slice(0, 120);
+    await api(sessionPath(), { method: "PATCH", body: { title } });
+    $("title").textContent = title;
+    refreshConversations();
+  } catch { /* the chat keeps its default name */ }
+}
+
+function storyCard(story) {
+  const card = el("article", { class: "story" });
+  const reports = storyReports(story);
+  const several = story.outlets > 1;
+  const when = formatWhen(story.published_at);
+  card.append(el("h3", {}, story.title));
+  const lead = story.headlines[0];
+  if (lead.summary && lead.summary !== story.title) card.append(el("p", { class: "story-summary" }, lead.summary));
+  const outlets = el("div", { class: "story-outlets" });
+  outlets.append(el("span", { class: "muted" }, several ? `${story.outlets} outlets · ${when}` : when));
+  // One link per outlet: its report closest to the others.
+  const linked = new Set();
+  for (const item of story.headlines) {
+    const url = safeUrl(item.url);
+    if (!url || linked.has(item.source_id)) continue;
+    linked.add(item.source_id);
+    outlets.append(el("a", { class: "outlet", href: url, target: "_blank", rel: "noopener noreferrer", title: item.title }, item.source));
+  }
+  card.append(outlets);
+  if (reports.length) {
+    const label = reports.length > 1 ? "Compare coverage and research" : "Check against research";
+    const open = el("button", { type: "button", class: "story-open" }, label);
+    open.addEventListener("click", () => openStory(story));
+    card.append(open);
+  } else {
+    card.append(el("p", { class: "muted small" }, "Only feed summaries are available for this story; open a link to read it."));
+  }
+  return card;
+}
+
+function renderNews() {
+  const root = $("news");
+  if (!root) return;
+  root.replaceChildren();
+  const data = news.data;
+  if (!data) {
+    root.append(el("p", { class: "muted" }, news.error || "Reading the news feeds…"));
+    if (news.error) {
+      const retry = el("button", { type: "button", class: "ghost" }, "Try again");
+      retry.addEventListener("click", () => loadNews(true));
+      root.append(retry);
+    }
+    return;
+  }
+  const shared = data.stories.filter((story) => story.outlets > 1);
+  const latest = [...data.stories].sort((a, b) => b.published_at.localeCompare(a.published_at));
+  const view = news.view || (shared.length ? "shared" : "latest");
+  const bar = el("div", { class: "news-bar" });
+  for (const [key, label] of [["shared", `In several outlets (${shared.length})`], ["latest", "Latest"]]) {
+    const tab = el("button", { type: "button", class: "ghost news-tab", "aria-pressed": String(view === key) }, label);
+    tab.addEventListener("click", () => { news.view = key; renderNews(); });
+    bar.append(tab);
+  }
+  bar.append(el("span", { class: "grow" }));
+  const status = news.loading ? "Reading the feeds…" : `${data.outlets.length} outlets · last ${data.days} days · read ${formatWhen(data.fetched_at)}`;
+  bar.append(el("span", { class: "muted small" }, status));
+  const refresh = el("button", { type: "button", class: "ghost" }, "Refresh");
+  refresh.disabled = news.loading;
+  refresh.addEventListener("click", () => loadNews(true));
+  bar.append(refresh);
+  root.append(bar);
+  const stories = (view === "shared" ? shared : latest).slice(0, 40);
+  if (!stories.length) root.append(el("p", { class: "muted" }, "No story is carried by more than one outlet right now; see Latest."));
+  for (const story of stories) root.append(storyCard(story));
+  if (news.error) root.append(el("p", { class: "muted small" }, news.error));
+  if (data.problems.length) root.append(el("p", { class: "muted small" }, `Could not read: ${data.problems.join(" ")}`));
+}
+
+// Show the news in an empty chat, reading it once and reusing it afterwards.
+function showNews() {
+  if (!$("news")) return;
+  if (news.data || news.loading) renderNews(); else loadNews();
+}
+
 // ---- Conversations -----------------------------------------------------------
 
 function remember(key, value) {
@@ -476,7 +601,7 @@ function showConversation(data) {
   // Known before the turns are drawn, so each can tell whether it was kept.
   state.artifacts = data.artifacts;
   if (data.turns.length) data.turns.forEach(renderTurn);
-  else transcript.append($("empty-state").content.cloneNode(true));
+  else { transcript.append($("empty-state").content.cloneNode(true)); showNews(); }
   setArtifacts(data.artifacts);
   scroller.scrollTop = scroller.scrollHeight;
   markCurrent();
@@ -602,8 +727,6 @@ document.addEventListener("click", (event) => {
   else if (chip) showEvidence(chip.dataset.cite);
   const card = event.target.closest("[data-artifact]");
   if (card) showArtifact(card.dataset.artifact, card.dataset.version);
-  const suggestion = event.target.closest(".suggestion");
-  if (suggestion) send(suggestion.textContent);
 });
 $("btn-sources").addEventListener("click", showSources);
 $("btn-evidence").addEventListener("click", () => showEvidence());

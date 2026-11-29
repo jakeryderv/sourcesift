@@ -94,6 +94,7 @@ def test_only_this_launchs_page_can_use_the_api(served):
     client, _ = served
     page = client.get("/")
     assert page.status_code == 200 and "<title>SourceSift</title>" in page.text
+    assert 'id="news"' in page.text
     assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
     assert page.headers["x-content-type-options"] == "nosniff"
     for path in ("/app.js", "/dom.js", "/app.css"):
