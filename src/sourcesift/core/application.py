@@ -16,6 +16,7 @@ from sourcesift.core.store import ConversationInfo, SessionStore
 from sourcesift.errors import ConfigurationError, InputError
 from sourcesift.extend import DataSource, Toolkit
 from sourcesift.models import Request, Result
+from sourcesift.news import News, NewsDesk
 from sourcesift.sources import Source, SourceRegistry
 
 
@@ -49,6 +50,7 @@ class SourceSift:
         )
 
         self.toolkit = builtin_toolkit()
+        self._desk: NewsDesk | None = None
         if any("query" in s.capabilities for s in self.settings.sources.custom):
             raise ConfigurationError(
                 "A live data source is defined in Python, not in configuration."
@@ -102,6 +104,16 @@ class SourceSift:
             save=self.settings.sessions.save if save is None else save,
             resume=resume,
         )
+
+    async def news(self, *, refresh: bool = False) -> News:
+        """Recent science, health, and technology stories, grouped across outlets.
+
+        Reads the ``science_feeds`` of every enabled source; no model is called.
+        The list is kept for ``[limits].feed_cache_seconds`` unless ``refresh``.
+        """
+        if self._desk is None or self._desk.registry is not self.registry:
+            self._desk = NewsDesk(self.settings, self.registry)
+        return await self._desk.news(refresh=refresh)
 
     def conversations(self) -> list[ConversationInfo]:
         """Saved conversations, most recently updated first."""

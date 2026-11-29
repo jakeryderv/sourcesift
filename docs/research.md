@@ -28,6 +28,13 @@ comprehensive coverage, and can miss relevant reporting. Local news is not cover
 | `sciencedaily` | ScienceDaily | Summaries of new research across science, health, environment, and technology, based on university and journal press releases rather than independent reporting | [RSS](https://www.sciencedaily.com/rss/all.xml) |
 | `quanta-magazine` | Quanta Magazine | In-depth explanatory journalism on mathematics, physics, biology, and computer science research | [RSS](https://www.quantamagazine.org/feed/) |
 | `nasa` | NASA | Official NASA news releases on missions, launches, space science, and agency announcements | [RSS](https://www.nasa.gov/news-release/feed/) |
+| `scientific-american` | Scientific American | Science news and explanation for general readers across space, health, environment, technology, and mathematics | [RSS](https://www.scientificamerican.com/platform/syndication/rss/) |
+| `science-news` | Science News | Independent nonprofit reporting on new research, usually naming the study and journal behind each story | [RSS](https://www.sciencenews.org/feed) |
+| `phys-org` | Phys.org | High-volume science news, largely republished from university and journal press releases | [RSS](https://phys.org/rss-feed/) |
+| `live-science` | Live Science | Popular science news on space, health, animals, archaeology, and the planet | [RSS](https://www.livescience.com/feeds/all) |
+| `the-conversation` | The Conversation | Explanatory articles written by academic researchers about their own fields | [Atom](https://theconversation.com/us/technology/articles.atom) |
+| `science-magazine` | Science | News from the journal Science on research and science policy | [RSS](https://www.science.org/rss/news_current.xml) (summaries only) |
+| `new-york-times` | The New York Times | Science and health reporting | [RSS](https://rss.nytimes.com/services/xml/rss/nyt/Science.xml) (summaries only) |
 | `stat-news` | STAT | Health, medicine, biotech, and pharmaceutical industry reporting | [RSS](https://www.statnews.com/feed/) |
 | `kff-health-news` | KFF Health News | US health policy, insurance, public health, and healthcare costs from a nonprofit newsroom | [RSS](https://kffhealthnews.org/feed/) |
 | `the-verge` | The Verge | Consumer technology, gadgets, platforms, and the technology industry, with product news and reviews | [RSS](https://www.theverge.com/rss/index.xml) |
@@ -53,6 +60,34 @@ does not imply that every linked article is accessible; subscriptions, robots
 restrictions, JavaScript, and extraction failures can limit article access.
 Custom source definitions use the same adapters; see [configuration](configuration.md)
 and [SDK registration](sdk.md#source-definitions).
+
+## Science news across outlets
+
+Twenty-one of the outlets above also declare `science_feeds`: the feeds of their
+science, health, and technology reporting. For a general outlet these are its
+section feeds (NPR's science, health, and technology feeds, for example); for a
+science outlet they are its only feed. `app.news()` and the web app's news page
+read them all and group the headlines into stories.
+
+- **No model is involved.** Two headlines from different outlets are one story
+  when the words of their titles and summaries are similar enough, with words
+  that many headlines share counting for little. Building the list costs
+  nothing and takes a few seconds.
+- **Order.** Stories carried by the most outlets come first, then the newest.
+  A feed says what is recent, not what matters, so the number of outlets is the
+  only signal of importance there is.
+- **Window.** Headlines from the last `[sources].recent_days` days (7 by
+  default), up to 25 from each feed, and at most 80 stories. Undated entries
+  and regular features such as deal round-ups, podcasts, and quizzes are left
+  out.
+- **Kept for a while.** The list is read again after
+  `[limits].feed_cache_seconds`, or on request. Reading it has a request budget
+  of its own and does not use a conversation's.
+
+Grouping is by wording, so two outlets that describe one event in different
+terms can stay separate, and two different stories about the same subject can
+be joined. An outlet that forbids automated reading in its robots rules is not
+in the catalog.
 
 ## Live data sources
 

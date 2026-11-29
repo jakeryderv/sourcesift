@@ -129,6 +129,8 @@ geography = "United States"
 capabilities = ["feed", "article"]
 ```
 
+Add `science_feeds = ["https://example.com/science.xml"]` to include the
+publication in the [science news list](research.md#science-news-across-outlets).
 Custom definitions participate in normal semantic selection. Duplicate IDs, names,
 or aliases are rejected. Omit `feeds` to discover declared RSS/Atom links on the
 website. `disabled` applies before selection; it is not a prompt keyword filter.

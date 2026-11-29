@@ -39,6 +39,7 @@ from sourcesift.models import (
     SessionEvent,
     Usage,
 )
+from sourcesift.news import Headline, News, Story
 from sourcesift.sources import Source, SourceRegistry
 
 __all__ = [
@@ -53,9 +54,11 @@ __all__ = [
     "DataSource",
     "FetchContext",
     "Figure",
+    "Headline",
     "InputError",
     "Limits",
     "ModelError",
+    "News",
     "Record",
     "Reference",
     "Request",
@@ -71,6 +74,7 @@ __all__ = [
     "SourceSift",
     "SourceSiftError",
     "SourcesSettings",
+    "Story",
     "Table",
     "Usage",
     "artifact_from_answer",

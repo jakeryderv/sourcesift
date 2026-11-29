@@ -15,6 +15,7 @@ class Source(Contract):
 
     Feed access means recent entries only. A website without feeds uses bounded
     RSS/Atom discovery; article access does not imply search or archive access.
+    ``science_feeds`` are the feeds the news page reads for this outlet.
     A source with the ``query`` capability is a live data service implemented in
     Python (see ``sourcesift.extend``); it has no feed and is not read as articles.
     """
@@ -24,6 +25,9 @@ class Source(Contract):
     website: str
     description: str = Field(min_length=1, max_length=1200)
     feeds: tuple[str, ...] = Field(default=(), max_length=4)
+    # Feeds of the outlet's science, health, and technology reporting, which the
+    # news page reads. For an outlet that covers nothing else, the same as feeds.
+    science_feeds: tuple[str, ...] = Field(default=(), max_length=4)
     topics: tuple[str, ...] = Field(default=(), max_length=12)
     geography: str = Field(default="Unspecified", max_length=200)
     language: str = "en"
@@ -38,14 +42,14 @@ class Source(Contract):
         except RetrievalError as exc:
             raise ValueError(str(exc)) from None
 
-    @field_validator("feeds")
+    @field_validator("feeds", "science_feeds")
     @classmethod
     def valid_feeds(cls, values: tuple[str, ...]) -> tuple[str, ...]:
         return tuple(cls.valid_website(value) for value in values)
 
     @model_validator(mode="after")
     def consistent_capabilities(self) -> "Source":
-        if self.feeds and "feed" not in self.capabilities:
+        if (self.feeds or self.science_feeds) and "feed" not in self.capabilities:
             raise ValueError("feed URLs require the feed capability")
         if "query" in self.capabilities and (
             self.feeds or self.capabilities != ("query",)
@@ -88,6 +92,11 @@ BUILTIN_SOURCES = (
         name="NPR",
         website="https://www.npr.org/",
         feeds=("https://feeds.npr.org/1001/rss.xml",),
+        science_feeds=(
+            "https://feeds.npr.org/1007/rss.xml",
+            "https://feeds.npr.org/1128/rss.xml",
+            "https://feeds.npr.org/1019/rss.xml",
+        ),
         description="General news for a US audience: national affairs, politics, society, and major international developments. Select for a general US news briefing.",
         topics=("news", "politics"),
         geography="US national focus; also international reporting",
@@ -97,6 +106,10 @@ BUILTIN_SOURCES = (
         name="PBS NewsHour",
         website="https://www.pbs.org/newshour/",
         feeds=("https://www.pbs.org/newshour/feeds/rss/headlines",),
+        science_feeds=(
+            "https://www.pbs.org/newshour/feeds/rss/science",
+            "https://www.pbs.org/newshour/feeds/rss/health",
+        ),
         aliases=("PBS", "PBS News Hour"),
         description="US national public-interest news, politics, policy, and major world stories. Complements NPR for general news.",
         topics=("news", "politics", "business"),
@@ -107,6 +120,7 @@ BUILTIN_SOURCES = (
         name="Ars Technica",
         website="https://arstechnica.com/",
         feeds=("https://feeds.arstechnica.com/arstechnica/index",),
+        science_feeds=("https://feeds.arstechnica.com/arstechnica/science",),
         aliases=("Ars",),
         description="Technology, software, computing, science, security, and AI developments for technically interested readers.",
         topics=("technology", "ai", "science"),
@@ -117,6 +131,9 @@ BUILTIN_SOURCES = (
         name="TechCrunch",
         website="https://techcrunch.com/",
         feeds=("https://techcrunch.com/feed/",),
+        science_feeds=(
+            "https://techcrunch.com/category/artificial-intelligence/feed/",
+        ),
         description="Technology businesses, startups, venture capital, software products, and commercial AI developments.",
         topics=("technology", "ai", "business"),
         geography="US-based; international startup coverage",
@@ -126,6 +143,7 @@ BUILTIN_SOURCES = (
         name="MIT Technology Review",
         website="https://www.technologyreview.com/",
         feeds=("https://www.technologyreview.com/feed/",),
+        science_feeds=("https://www.technologyreview.com/feed/",),
         aliases=("MIT Tech Review",),
         description="Emerging technology, artificial intelligence research and impacts, and technology policy. Some articles require a subscription; feed summaries may be all that is available.",
         topics=("technology", "ai"),
@@ -164,6 +182,11 @@ BUILTIN_SOURCES = (
         name="BBC News",
         website="https://www.bbc.com/news",
         feeds=("https://feeds.bbci.co.uk/news/world/rss.xml",),
+        science_feeds=(
+            "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml",
+            "https://feeds.bbci.co.uk/news/health/rss.xml",
+            "https://feeds.bbci.co.uk/news/technology/rss.xml",
+        ),
         aliases=("BBC",),
         description="World news from the UK public broadcaster: international affairs, conflicts, diplomacy, and major events outside the US. Select for world or non-US news.",
         topics=("news", "world", "politics"),
@@ -174,6 +197,10 @@ BUILTIN_SOURCES = (
         name="The Guardian",
         website="https://www.theguardian.com/world",
         feeds=("https://www.theguardian.com/world/rss",),
+        science_feeds=(
+            "https://www.theguardian.com/science/rss",
+            "https://www.theguardian.com/technology/rss",
+        ),
         aliases=("Guardian",),
         description="International news and analysis: world affairs, politics, climate, and human rights. Complements BBC News for world coverage.",
         topics=("news", "world", "politics", "climate"),
@@ -204,6 +231,7 @@ BUILTIN_SOURCES = (
         name="ScienceDaily",
         website="https://www.sciencedaily.com/",
         feeds=("https://www.sciencedaily.com/rss/all.xml",),
+        science_feeds=("https://www.sciencedaily.com/rss/all.xml",),
         aliases=("Science Daily",),
         description="Summaries of new research across science, health, environment, and technology, based on university and journal press releases rather than independent reporting.",
         topics=("science", "health", "research"),
@@ -214,6 +242,7 @@ BUILTIN_SOURCES = (
         name="Quanta Magazine",
         website="https://www.quantamagazine.org/",
         feeds=("https://www.quantamagazine.org/feed/",),
+        science_feeds=("https://www.quantamagazine.org/feed/",),
         aliases=("Quanta",),
         description="In-depth explanatory journalism on mathematics, physics, biology, and computer science research. Publishes a few long articles a week.",
         topics=("science", "mathematics", "research"),
@@ -224,15 +253,99 @@ BUILTIN_SOURCES = (
         name="NASA",
         website="https://www.nasa.gov/",
         feeds=("https://www.nasa.gov/news-release/feed/",),
+        science_feeds=("https://www.nasa.gov/news-release/feed/",),
         description="Official NASA news releases on missions, launches, space science, and agency announcements. Primary agency statements, not independent reporting.",
         topics=("science", "space"),
         geography="United States",
+    ),
+    Source(
+        id="scientific-american",
+        name="Scientific American",
+        website="https://www.scientificamerican.com/",
+        feeds=("https://www.scientificamerican.com/platform/syndication/rss/",),
+        science_feeds=("https://www.scientificamerican.com/platform/syndication/rss/",),
+        aliases=("SciAm",),
+        description="Science news and explanation for general readers across space, health, environment, technology, and mathematics.",
+        topics=("science", "health", "technology"),
+        geography="United States; international science coverage",
+    ),
+    Source(
+        id="science-news",
+        name="Science News",
+        website="https://www.sciencenews.org/",
+        feeds=("https://www.sciencenews.org/feed",),
+        science_feeds=("https://www.sciencenews.org/feed",),
+        description="Independent nonprofit reporting on new research across the sciences, usually naming the study and journal behind each story.",
+        topics=("science", "health", "research"),
+        geography="United States; international science coverage",
+    ),
+    Source(
+        id="phys-org",
+        name="Phys.org",
+        website="https://phys.org/",
+        feeds=("https://phys.org/rss-feed/",),
+        science_feeds=("https://phys.org/rss-feed/",),
+        description="High-volume science news across physics, earth science, biology, chemistry, and space, largely republished from university and journal press releases.",
+        topics=("science", "research"),
+        geography="International research coverage",
+    ),
+    Source(
+        id="live-science",
+        name="Live Science",
+        website="https://www.livescience.com/",
+        feeds=("https://www.livescience.com/feeds/all",),
+        science_feeds=("https://www.livescience.com/feeds/all",),
+        description="Popular science news on space, health, animals, archaeology, and the planet, written for a broad audience.",
+        topics=("science", "health", "space"),
+        geography="United States; international science coverage",
+    ),
+    Source(
+        id="the-conversation",
+        name="The Conversation",
+        website="https://theconversation.com/us",
+        feeds=("https://theconversation.com/us/technology/articles.atom",),
+        science_feeds=(
+            "https://theconversation.com/us/technology/articles.atom",
+            "https://theconversation.com/us/health/articles.atom",
+            "https://theconversation.com/us/environment/articles.atom",
+        ),
+        description="Explanatory articles on science, health, environment, and technology written by academic researchers about their own fields, edited by journalists. Analysis and explanation rather than breaking news.",
+        topics=("science", "health", "technology", "research"),
+        geography="United States edition; international authors",
+    ),
+    Source(
+        id="science-magazine",
+        name="Science",
+        website="https://www.science.org/news",
+        feeds=("https://www.science.org/rss/news_current.xml",),
+        science_feeds=("https://www.science.org/rss/news_current.xml",),
+        aliases=("Science magazine", "Science News from AAAS"),
+        description="News from the journal Science on research, science policy, and the scientific community. Feed summaries only: the publisher does not allow article retrieval.",
+        topics=("science", "research", "policy"),
+        geography="United States; international science coverage",
+        capabilities=("feed",),
+    ),
+    Source(
+        id="new-york-times",
+        name="The New York Times",
+        website="https://www.nytimes.com/section/science",
+        feeds=("https://rss.nytimes.com/services/xml/rss/nyt/Science.xml",),
+        science_feeds=(
+            "https://rss.nytimes.com/services/xml/rss/nyt/Science.xml",
+            "https://rss.nytimes.com/services/xml/rss/nyt/Health.xml",
+        ),
+        aliases=("NYT", "New York Times"),
+        description="Science and health reporting from The New York Times. Feed summaries only: the publisher does not allow article retrieval.",
+        topics=("science", "health"),
+        geography="United States; international reporting",
+        capabilities=("feed",),
     ),
     Source(
         id="stat-news",
         name="STAT",
         website="https://www.statnews.com/",
         feeds=("https://www.statnews.com/feed/",),
+        science_feeds=("https://www.statnews.com/feed/",),
         aliases=("STAT News",),
         description="Health, medicine, biotech, and pharmaceutical industry reporting. Many articles require a subscription; feed summaries may be all that is available.",
         topics=("health", "medicine", "biotech"),
@@ -243,6 +356,7 @@ BUILTIN_SOURCES = (
         name="KFF Health News",
         website="https://kffhealthnews.org/",
         feeds=("https://kffhealthnews.org/feed/",),
+        science_feeds=("https://kffhealthnews.org/feed/",),
         aliases=("KFF", "Kaiser Health News"),
         description="US health policy, insurance, public health, and healthcare costs from a nonprofit newsroom.",
         topics=("health", "policy"),
@@ -253,6 +367,7 @@ BUILTIN_SOURCES = (
         name="The Verge",
         website="https://www.theverge.com/",
         feeds=("https://www.theverge.com/rss/index.xml",),
+        science_feeds=("https://www.theverge.com/rss/science/index.xml",),
         aliases=("Verge",),
         description="Consumer technology, gadgets, platforms, and the technology industry, with product news and reviews.",
         topics=("technology", "ai", "consumer-tech"),
@@ -263,6 +378,10 @@ BUILTIN_SOURCES = (
         name="WIRED",
         website="https://www.wired.com/",
         feeds=("https://www.wired.com/feed/rss",),
+        science_feeds=(
+            "https://www.wired.com/feed/category/science/latest/rss",
+            "https://www.wired.com/feed/tag/ai/latest/rss",
+        ),
         description="Technology and its effects on culture, business, security, and science, including longer features.",
         topics=("technology", "ai", "security", "science"),
         geography="US-based; international technology coverage",

@@ -88,6 +88,28 @@ Additions and disabled IDs can also be configured in TOML. A
 [live data source](research.md#live-data-sources) is code, not configuration; see
 below.
 
+## Science news
+
+```python
+import asyncio
+from sourcesift import SourceSift
+
+news = asyncio.run(SourceSift().news())
+for story in news.stories[:5]:
+    print(story.outlets, story.title)
+    for report in story.headlines:
+        print("   ", report.source, report.url)
+```
+
+`app.news()` reads the `science_feeds` of every enabled source and groups the
+headlines into stories without calling a model; see
+[science news across outlets](research.md#science-news-across-outlets). A
+`Story` has its `headlines` (each with `source`, `title`, `url`, `summary`,
+`published_at`, and `readable`, which is false when the outlet allows only its
+feed to be read) and `outlets`, the number of different outlets reporting it.
+`news.problems` lists feeds that could not be read. Pass `refresh=True` to read
+the feeds again. Give a `Source` of your own `science_feeds` to include it.
+
 ## Data sources
 
 !!! warning "New interface"
