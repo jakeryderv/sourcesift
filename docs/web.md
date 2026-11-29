@@ -73,6 +73,9 @@ the same story. Building the list calls no model.
   so an outlet's wording cannot pass as your instruction.
 - Outlets that allow only their feed to be read (The New York Times, Science)
   are listed and linked but not read.
+- You can also ask in the chat, for example "what are outlets saying about the
+  asteroid images, and do they agree?". The agent scans the same list, reads
+  the reports it needs, and compares them.
 - **Refresh** reads the feeds again; otherwise the list is reused for ten
   minutes.
 

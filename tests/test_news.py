@@ -10,8 +10,9 @@ from starlette.testclient import TestClient
 from sourcesift import AgentSettings, Limits, Settings, Source, SourceSift
 from sourcesift import news as news_module
 from sourcesift.builtin import BUILTIN_CATALOG
-from sourcesift.news import Headline, NewsDesk, group_stories
+from sourcesift.news import Headline, News, NewsDesk, group_stories
 from sourcesift.retrieval.http import Page
+from sourcesift.retrieval.research import Research
 from sourcesift.retrieval.urls import RetrievalError
 from sourcesift.sources import SourceRegistry
 from sourcesift.web.server import create_app
@@ -221,3 +222,66 @@ def test_science_feeds_are_validated_and_built_in_outlets_declare_them():
     assert len(desks) == 21 and {"npr", "bbc-news", "stat-news", "phys-org"} <= desks
     # The model chooses sources by description; feed addresses are not sent to it.
     assert all(s.feeds for s in BUILTIN_CATALOG if s.science_feeds)
+
+
+@pytest.mark.asyncio
+async def test_the_model_can_scan_the_news_and_read_what_it_lists():
+    from unittest.mock import AsyncMock
+
+    registry = SourceRegistry(OUTLETS[:2])
+    headlines = [
+        headline("one", "Asteroid crater seen in new images", "A probe arrived.", 3),
+        headline("two", "New images show asteroid crater", "", 2),
+        headline("one", "Asteroid crater: what we know", "", 4),
+        headline("one", "Vitamin K refusal rises among parents", "Doctors worry.", 5),
+        headline("gone", "Asteroid crater in new images", "", 1),
+    ]
+    news = News(stories=tuple(group_stories(headlines)), fetched_at=NOW, days=7)
+    calls = []
+
+    async def read():
+        calls.append(1)
+        return news
+
+    def run(prompt="what is in science news", **options):
+        fetcher = AsyncMock()
+        return Research(Settings(), registry, fetcher, prompt, news=read, **options)
+
+    research = run()
+    reply = await research.science_news()
+    # One report per enabled outlet; an outlet outside the catalog is left out.
+    asteroid, vitamin = reply["stories"]
+    assert sorted(r["outlet"] for r in asteroid["reports"]) == ["ONE", "TWO"]
+    assert asteroid["outlets"] == 2
+    # A story is titled by a report that is listed, never one left out.
+    assert asteroid["story"] in {item.title for item in headlines[:3]}
+    assert vitamin["story"] == "Vitamin K refusal rises among parents"
+    found = {item["id"]: item for item in reply["evidence"]}
+    first = next(item for item in found.values() if item["text"] == "A probe arrived.")
+    assert first["kind"] == "feed_summary" and first["source_id"] == "one"
+    assert first["id"] in {r["evidence_id"] for r in asteroid["reports"]}
+    assert len(found) == 3
+    assert first["retrieved_at"].startswith(NOW.isoformat()[:19])
+    # A listed report can then be read in full.
+    assert first["url"] in research.allowed
+
+    # Topic words keep matching stories, plurals and all; nothing found is said.
+    topical = await run().science_news("vitamins")
+    assert [s["story"] for s in topical["stories"]] == [
+        "Vitamin K refusal rises among parents"
+    ]
+    nothing = await run().science_news("volcano")
+    assert nothing["stories"] == [] and nothing["evidence"] == []
+    assert "No recent science story matched the topic." in nothing["limitations"]
+
+    # A request limited to a named outlet lists only that outlet's reports.
+    limited = run()
+    limited.window = research.window
+    limited.only = ("Two",)
+    named = await limited.science_news()
+    assert [[r["outlet"] for r in s["reports"]] for s in named["stories"]] == [["TWO"]]
+
+    # Without a news list the tool says so instead of failing.
+    bare = Research(Settings(), registry, AsyncMock(), "x")
+    assert (await bare.science_news())["evidence"] == []
+    assert "not available" in " ".join(bare.limitations)

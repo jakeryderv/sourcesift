@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from collections.abc import AsyncGenerator, AsyncIterable, Callable
+from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
@@ -58,6 +58,7 @@ from sourcesift.models import (
     Step,
     Usage,
 )
+from sourcesift.news import News
 from sourcesift.retrieval.http import Fetcher, PageCache
 from sourcesift.retrieval.research import Dataset, Research
 from sourcesift.sources import SourceRegistry
@@ -114,6 +115,12 @@ nothing. Skip papers that are off the subject instead of citing them. Keep a
 search to the few words that name the subject (no years, no study designs);
 when one finds nothing, try once more with fewer or more general words.
 An article marked as truncated cannot be read further: do not read it again.
+For a question about what is in the science, health, or technology news, or
+what outlets are saying about a topic, call science_news(topic) when it is
+offered: it lists recent stories grouped by the outlets reporting them, with
+each outlet's feed summary as evidence. Read the reports that matter with
+read_article before comparing them; a feed summary alone is thin evidence. Do
+not call research for outlets science_news has already listed.
 When the task gives several outlets' reports of one story, read them all with
 one research(direct_urls=...) call, then answer in this order. First, what the
 story is and what the outlets agree on. Second, where they differ: facts and
@@ -336,6 +343,7 @@ async def run_agent(
     cache: PageCache | None = None,
     toolkit: Toolkit | None = None,
     artifacts: bool = False,
+    news: Callable[[], Awaitable[News]] | None = None,
 ) -> Result:
     """Execute bounded tools and one citation-repair retry without provider retries.
 
@@ -373,6 +381,7 @@ async def run_agent(
         datasets=state.datasets if state else None,
         figures=state.figures if state else None,
         artifacts=state.artifacts if state else None,
+        news=news,
     )
     payload = json.dumps(
         {
@@ -472,6 +481,8 @@ async def run_agent(
                 )
                 agent.tool_plain(sequential=True)(research.research)
                 agent.tool_plain(sequential=True)(research.query_source)
+                if news is not None:
+                    agent.tool_plain(sequential=True)(research.science_news)
                 agent.tool_plain(sequential=True)(research.make_figure)
                 agent.tool_plain(sequential=True)(research.read_table)
                 agent.tool_plain(sequential=True)(research.read_article)

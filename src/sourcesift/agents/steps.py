@@ -71,6 +71,10 @@ def describe_call(
         params = arguments.get("params")
         if isinstance(params, dict):
             lines += [f"{_short(k, 40)}: {_short(v, 80)}" for k, v in params.items()]
+    elif tool == "science_news":
+        title = "Scanning science news"
+        if arguments.get("topic"):
+            lines.append(f"Topic: {_short(arguments['topic'], 80)}")
     elif tool == "read_article":
         url = str(arguments.get("url", ""))
         try:
