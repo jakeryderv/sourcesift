@@ -264,6 +264,8 @@ async def test_the_model_can_scan_the_news_and_read_what_it_lists():
     assert first["retrieved_at"].startswith(NOW.isoformat()[:19])
     # A listed report can then be read in full.
     assert first["url"] in research.allowed
+    # Its outlets are reported as sources used, outside the source limit.
+    assert sorted(research.scanned) == ["one", "two"] and research.selected == []
 
     # Topic words keep matching stories, plurals and all; nothing found is said.
     topical = await run().science_news("vitamins")

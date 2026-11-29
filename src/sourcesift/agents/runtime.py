@@ -612,7 +612,7 @@ async def run_agent(
         figures=research.figures_in(covered),
         artifacts=tuple(written),
         steps=steps_from_messages(response.new_messages(), registry),
-        selected_sources=tuple(research.selected),
+        selected_sources=tuple(dict.fromkeys((*research.selected, *research.scanned))),
         window=research.window,
         http_requests=fetcher.requests,
         usage=Usage(
