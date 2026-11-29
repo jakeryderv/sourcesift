@@ -222,12 +222,14 @@ def test_normalization_idempotent(query):
 
 def test_registry_settings_and_sdk_registration(tmp_path):
     registry = SourceRegistry(BUILTIN_CATALOG)
-    assert len(registry.list()) == 34 and len(BUILTIN_SOURCES) == 29
+    assert len(registry.list()) == 41 and len(BUILTIN_SOURCES) == 36
     # Publishers that refuse article retrieval are registered as summaries only.
     assert {s.id for s in registry.list() if s.capabilities == ("feed",)} == {
         "al-jazeera",
         "lwn",
         "politico",
+        "science-magazine",
+        "new-york-times",
     }
     # Live data sources are implemented in Python and declare no feeds.
     live = {s.id for s in registry.list() if "query" in s.capabilities}

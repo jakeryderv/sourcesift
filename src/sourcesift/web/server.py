@@ -240,6 +240,12 @@ class Api:
             }
         )
 
+    async def news(self, request: Request) -> Response:
+        """Recent science stories grouped across outlets; no model is called."""
+        refresh = request.query_params.get("refresh") == "1"
+        news = await self.core.news(refresh=refresh)
+        return JSONResponse(news.model_dump(mode="json"))
+
     async def conversations(self, request: Request) -> Response:
         listed = self.core.conversations() if self.saving else []
         return JSONResponse(
@@ -423,6 +429,7 @@ def create_app(
     return Starlette(
         routes=[
             Route("/api/info", api.info),
+            Route("/api/news", api.news),
             Route("/api/conversations", api.conversations),
             Route("/api/sessions", api.create_session, methods=["POST"]),
             Route(one, api.get_session, methods=["GET"]),

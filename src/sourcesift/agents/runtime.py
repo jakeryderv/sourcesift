@@ -340,7 +340,7 @@ async def run_agent(
         entry = {
             key: value
             for key, value in source.model_dump(
-                exclude={"feeds", "website", "language"}
+                exclude={"feeds", "science_feeds", "website", "language"}
             ).items()
             if value not in ("", [], (), None)
         }
