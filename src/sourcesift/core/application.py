@@ -103,6 +103,7 @@ class SourceSift:
             files=files,
             save=self.settings.sessions.save if save is None else save,
             resume=resume,
+            news=self.news,
         )
 
     async def news(self, *, refresh: bool = False) -> News:
@@ -150,6 +151,7 @@ class SourceSift:
             self.registry,
             toolkit=self.toolkit,
             artifacts=artifacts,
+            news=self.news,
         )
 
     def run_sync(

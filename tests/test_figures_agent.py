@@ -106,6 +106,7 @@ def test_model_names_columns_and_the_application_draws_the_figure(monkeypatch, c
             assert names == {
                 "research",
                 "query_source",
+                "science_news",
                 "make_figure",
                 "read_table",
                 "read_article",

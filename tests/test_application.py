@@ -79,6 +79,7 @@ def test_sync_async_context_and_usage(settings, install_model, tmp_path):
         assert {tool.name for tool in info.function_tools} == {
             "research",
             "query_source",
+            "science_news",
             "read_article",
             "make_figure",
             "read_table",

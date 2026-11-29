@@ -84,6 +84,12 @@ read them all and group the headlines into stories.
   `[limits].feed_cache_seconds`, or on request. Reading it has a request budget
   of its own and does not use a conversation's.
 
+In a conversation the model reaches the same list through the `science_news`
+tool, optionally with topic words. Each listed report becomes evidence of the
+kind `feed summary`, one per outlet and up to eight stories, limited to the
+outlets enabled for the conversation and to any publications the request named.
+The model can then read those reports in full.
+
 Grouping is by wording, so two outlets that describe one event in different
 terms can stay separate, and two different stories about the same subject can
 be joined. An outlet that forbids automated reading in its robots rules is not

@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -22,6 +23,7 @@ from sourcesift.data import Figure, FigureKind, Table, shape
 from sourcesift.extend import FetchContext, Toolkit
 from sourcesift.figures import check_figure
 from sourcesift.models import Artifact, Evidence, Reference, ResearchWindow
+from sourcesift.news import News, story_words
 from sourcesift.retrieval.http import Fetcher, Page, PageCache
 from sourcesift.retrieval.parsing import (
     ParsedItem,
@@ -35,6 +37,8 @@ from sourcesift.sources import Source, SourceRegistry
 WindowName = Literal["recent", "today", "this_week", "any"]
 MAX_CONVERSATION_FIGURES = 48
 MAX_READ_ROWS = 60
+MAX_NEWS_STORIES = 8
+_REPORTS_PER_STORY = 4
 
 
 def make_window(label: WindowName, settings: Settings, now: datetime) -> ResearchWindow:
@@ -98,9 +102,12 @@ class Research:
         datasets: dict[str, Dataset] | None = None,
         figures: dict[str, Figure] | None = None,
         artifacts: dict[str, Artifact] | None = None,
+        news: Callable[[], Awaitable[News]] | None = None,
     ) -> None:
         self.settings = settings
         self.registry = registry
+        # Reads the application's grouped science news; None when there is none.
+        self.news = news
         self.toolkit = toolkit if toolkit is not None else builtin_toolkit()
         # Evidence ID -> the data returned with it, including earlier turns'.
         self.datasets = dict(datasets or {})
@@ -352,6 +359,97 @@ class Research:
         except RetrievalError as exc:
             self.note(f"{source.name}: {exc}")
         return self._reply()
+
+    async def science_news(self, topic: str = "") -> dict[str, object]:
+        """List recent science, health, and technology stories across outlets.
+
+        The reply's "stories" groups the outlets reporting each story, those
+        carried by the most outlets first; each report is a feed summary added
+        to the evidence. Pass a few topic words to keep only matching stories,
+        or nothing for the top stories. Use read_article on the reports that
+        matter. The list covers the catalog's science outlets for the recent
+        window only; it is not a search of the web or of older news.
+        """
+        self.attempted = True
+        if self.news is None:
+            self.note("The science news list is not available in this run.")
+            return self._reply()
+        if self.window is None:
+            self.window = make_window("recent", self.settings, self.now)
+            self.only = ()
+        try:
+            news = await self.news()
+        except RetrievalError as exc:
+            self.note(f"Science news: {exc}")
+            return self._reply()
+        named = {
+            source.id
+            for source in (self.registry.resolve(name) for name in self.only or ())
+            if source is not None
+        }
+        wanted = set(story_words(topic))
+        ranked = []
+        for story in news.stories:
+            # One report per outlet, from outlets enabled for this request.
+            reports = {}
+            for item in story.headlines:
+                if self.registry.resolve(item.source_id) is None:
+                    continue
+                if self.only and item.source_id not in named:
+                    continue
+                reports.setdefault(item.source_id, item)
+            if not reports:
+                continue
+            words = {
+                word
+                for item in story.headlines
+                for word in story_words(f"{item.title} {item.summary}")
+            }
+            if wanted and not wanted & words:
+                continue
+            ranked.append((len(wanted & words), story, list(reports.values())))
+        if wanted:
+            ranked.sort(key=lambda entry: -entry[0])
+        stories = []
+        for _, story, reports in ranked[:MAX_NEWS_STORIES]:
+            listed = []
+            for item in reports[:_REPORTS_PER_STORY]:
+                # Provenance: the feed the desk read it from, and when.
+                origin = item.feed or item.url
+                page = Page(origin, origin, b"", "", fetched_at=news.fetched_at)
+                parsed = ParsedItem(
+                    item.title,
+                    item.url,
+                    item.summary or item.title,
+                    None,
+                    item.published_at,
+                )
+                self._add(parsed, page, item.source_id, "feed_summary")
+                if item.url in self.evidence:
+                    listed.append(
+                        {
+                            "outlet": item.source,
+                            "evidence_id": self.evidence[item.url].id,
+                        }
+                    )
+            if listed:
+                stories.append(
+                    {
+                        # Titled by a report that is listed, not one left out.
+                        "story": reports[0].title,
+                        "outlets": len(listed),
+                        "reports": listed,
+                    }
+                )
+        if not stories:
+            self.note(
+                "No recent science story matched the topic."
+                if wanted
+                else "The science news list has no stories from the enabled outlets."
+            )
+        for problem in news.problems[:5]:
+            self.note(f"Science news: {problem}")
+        return self._reply() | {"stories": stories}
 
     async def make_figure(
         self,

@@ -1,6 +1,6 @@
 """Conversations shared by the web app and Python clients; in memory unless saved."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from copy import deepcopy
 from pathlib import Path
 
@@ -34,6 +34,7 @@ from sourcesift.models import (
     Result,
     SessionEvent,
 )
+from sourcesift.news import News
 from sourcesift.retrieval.http import PageCache
 from sourcesift.sources import Source, SourceRegistry
 
@@ -60,6 +61,7 @@ class Session:
         files: Sequence[str | Path] = (),
         save: bool = False,
         resume: bool | str = False,
+        news: Callable[[], Awaitable[News]] | None = None,
     ) -> None:
         if resume and files:
             raise InputError(
@@ -70,6 +72,7 @@ class Session:
         # The catalog is fixed; ``registry`` is the part enabled for this conversation.
         self._catalog = registry
         self._toolkit = toolkit
+        self._news = news
         self.registry = registry
         self._store = (
             SessionStore(settings.sessions.directory) if save or resume else None
@@ -378,6 +381,7 @@ class Session:
                 on_event=on_event,
                 cache=self._cache,
                 toolkit=self._toolkit,
+                news=self._news,
             )
             self._state = candidate
             self._turns.append((parsed.prompt, result))

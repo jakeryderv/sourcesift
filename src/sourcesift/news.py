@@ -167,6 +167,8 @@ class Headline(Contract):
     published_at: datetime
     # False when the outlet allows only its feed to be read, not its articles.
     readable: bool = True
+    # The feed this headline was read from.
+    feed: str = ""
 
 
 class Story(Contract):
@@ -192,7 +194,7 @@ class News(Contract):
     problems: tuple[str, ...] = ()
 
 
-def _words(text: str) -> list[str]:
+def story_words(text: str) -> list[str]:
     """Distinctive words, with common endings removed so plurals and tenses match."""
     found = []
     for word in re.findall(r"[a-z0-9][a-z0-9'’-]+", text.casefold()):
@@ -216,7 +218,7 @@ def group_stories(headlines: list[Headline]) -> list[Story]:
     headlines are joined only through another outlet's.
     """
     bags = [
-        Counter(_words(item.title) * 2 + _words(item.summary[:300]))
+        Counter(story_words(item.title) * 2 + story_words(item.summary[:300]))
         for item in headlines
     ]
     used = Counter(word for bag in bags for word in bag)
@@ -353,6 +355,7 @@ class NewsDesk:
                                 else item.text[:400],
                                 published_at=item.published_at or now,
                                 readable="article" in source.capabilities,
+                                feed=url,
                             ),
                         )
             return list(found.values()), problems
