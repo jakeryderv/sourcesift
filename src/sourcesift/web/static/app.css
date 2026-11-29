@@ -106,11 +106,26 @@ button.ghost:hover { background: var(--surface-2); color: var(--text-primary); }
 main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 #scroller { flex: 1; overflow-y: auto; scroll-behavior: smooth; }
 #transcript { max-width: 780px; margin: 0 auto; padding: 16px 20px 32px; }
-.empty { text-align: center; margin-top: 16vh; }
-.empty h2 { font-size: 26px; font-weight: 500; margin-bottom: 6px; }
-.suggestions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 28px; text-align: left; }
-.suggestion { padding: 12px 14px; border-radius: 12px; color: var(--text-secondary); line-height: 1.4; }
-.suggestion:hover { color: var(--text-primary); border-color: var(--text-muted); }
+.empty { margin-top: 5vh; }
+.empty > h2 { font-size: 26px; font-weight: 500; margin-bottom: 6px; }
+.empty > .muted { margin: 0; }
+.news { margin-top: 22px; }
+.news-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.news-tab[aria-pressed="true"] { background: var(--surface-2); color: var(--text-primary); }
+.story { padding: 14px 0; border-top: 1px solid var(--grid); }
+.story h3 { font-size: 16px; line-height: 1.35; }
+.story-summary {
+  margin: 4px 0 0; color: var(--text-secondary); font-size: 14px; line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.story-outlets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; }
+.outlet {
+  border: 1px solid var(--border); border-radius: 999px; padding: 0 9px;
+  color: var(--text-secondary); text-decoration: none; white-space: nowrap;
+}
+.outlet:hover { color: var(--text-primary); border-color: var(--text-muted); }
+.story-open { margin-top: 10px; padding: 5px 12px; border-radius: 999px; font-size: 13.5px; }
+.story-open:hover { border-color: var(--text-muted); }
 
 .turn { margin-bottom: 36px; animation: rise .25s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
@@ -246,5 +261,4 @@ select { font: inherit; font-size: 13px; color: var(--text-primary); background:
 @media (max-width: 900px) {
   aside, aside.wide { position: fixed; inset: 0; width: 100%; z-index: 5; }
   .question { max-width: 92%; }
-  .suggestions { grid-template-columns: 1fr; }
 }

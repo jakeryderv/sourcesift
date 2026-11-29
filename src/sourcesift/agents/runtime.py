@@ -114,6 +114,14 @@ nothing. Skip papers that are off the subject instead of citing them. Keep a
 search to the few words that name the subject (no years, no study designs);
 when one finds nothing, try once more with fewer or more general words.
 An article marked as truncated cannot be read further: do not read it again.
+When the task gives several outlets' reports of one story, read them all with
+one research(direct_urls=...) call, then answer in this order. First, what the
+story is and what the outlets agree on. Second, where they differ: facts and
+numbers one gives and another does not, emphasis, who is quoted, and what each
+leaves out, naming the outlet for every point. Third, how the story's main
+claims relate to the research literature, as described above. Keep to the main
+claims; a story about a decision, an event, or a product may have little
+research behind it, and then say so briefly instead of forcing a comparison.
 A tool reply's evidence lists only items that are new or changed since the last
 reply; unchanged_evidence_ids names earlier items that remain valid and citable.
 After research, read_article can retrieve details from returned links. Use it when

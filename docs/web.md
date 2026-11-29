@@ -33,8 +33,9 @@ a narrow window the list hides behind the ☰ button.
 
 **The chat, in the middle.**
 
+- A new chat opens on the [news page](#the-news-page).
 - Enter sends; Shift+Enter adds a line; the send button becomes Stop while a
-  turn runs. Clicking a suggestion sends it.
+  turn runs.
 - While the agent works, the turn shows what it is doing, one step per lookup
   ("Getting data from Weather", "Checking NPR, BBC News", "Drawing a line
   chart"). Each step expands to show its parameters and what came back. When the
@@ -51,6 +52,32 @@ a narrow window the list hides behind the ☰ button.
 
 **The side pane, on the right.** It opens for an artifact, the evidence list, or
 the source list, and closes with **Close**.
+
+## The news page
+
+A new chat shows recent science, health, and technology stories from 21 outlets,
+[grouped](research.md#science-news-across-outlets) when several outlets report
+the same story. Building the list calls no model.
+
+- **In several outlets** lists the stories carried by more than one outlet, the
+  most widely carried first. **Latest** lists everything, newest first.
+- Each story shows the outlets reporting it; an outlet's name opens its report in
+  a new tab.
+- **Compare coverage and research** starts the chat on that story: the agent
+  reads one report from each outlet (up to five), says what they agree on and
+  where they differ, then searches the
+  [research literature](research.md#research-literature) and says how the
+  story's claims relate to it. A story from one outlet offers **Check against
+  research** instead. The chat is named after the story.
+- The question that is sent holds only outlet names and links, never a headline,
+  so an outlet's wording cannot pass as your instruction.
+- Outlets that allow only their feed to be read (The New York Times, Science)
+  are listed and linked but not read.
+- **Refresh** reads the feeds again; otherwise the list is reused for ten
+  minutes.
+
+A run of this kind is longer than an ordinary question: one tested story took
+about two minutes, six paper searches, and 116,000 input tokens.
 
 ## Artifacts
 
