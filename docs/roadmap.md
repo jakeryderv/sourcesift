@@ -215,6 +215,19 @@ Open questions from this round:
 - [x] Add `/sources` to browse the catalog and enable or disable sources for one conversation.
 - [ ] Re-run the live evaluation against the larger catalog and record a new baseline.
 
+### Science news and the research behind it
+
+The catalog had grown to cover any news; this round gave the project one job.
+
+- [x] Search research papers in Europe PMC and arXiv, cited as papers with their limits.
+- [x] Group science, health, and technology headlines into stories across outlets, with no model call.
+- [x] Open the web app on those stories; one click compares the outlets' reports and relates them to research.
+- [x] Let the model scan the same list from a conversation.
+- [x] Narrow the catalog to 21 science, health, and technology outlets; remove weather, Hacker News, and the politics, business, and world news sources.
+- [ ] Find the study a report cites and compare the report with that study.
+- [ ] Reduce the tokens a story comparison uses.
+- [ ] Add an evaluation for the comparison with research.
+
 ### Artifacts and one interactive interface
 
 Three interfaces had drifted apart, so this round cut down to an SDK, `ssift ask`,

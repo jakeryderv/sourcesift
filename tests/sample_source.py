@@ -1,4 +1,9 @@
-"""Hacker News stories through the public Algolia search API."""
+"""A sample data source for tests: Hacker News stories through the Algolia API.
+
+It was a built-in source until the catalog narrowed to science news; it stays
+here because it exercises a windowed search that returns several records and a
+table.
+"""
 
 from urllib.parse import urlencode
 

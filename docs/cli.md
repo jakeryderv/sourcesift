@@ -8,7 +8,7 @@ export SOURCESIFT_MODEL=openai/gpt-6.1-sol
 export SOURCESIFT_REASONING_EFFORT=medium
 ssift ask "Check news"
 ssift ask "Check only Ars Technica for recent AI developments"
-ssift ask "Check marketing for my project" --file project.md
+ssift ask "Check science news relevant to my project" --file project.md
 ssift ask "Summarize this document" --file report.md
 cat report.md | ssift ask "Summarize this" > summary.md
 ssift ask "Summarize this" < report.md

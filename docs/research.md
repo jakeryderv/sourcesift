@@ -1,55 +1,43 @@
 # Research and sources
 
-Ask naturally: “check news,” “check tech and AI,” or “find developments relevant to
-this project.” The model selects sources from their descriptions and your context.
-There is no keyword router, category flag, or search engine.
+SourceSift reads science, health, and technology news and sets it beside the
+research literature. Ask naturally: "what is in science news," "what are outlets
+saying about the new asteroid images," or paste a report's link and ask how its
+claims relate to the research. The model selects sources from their descriptions
+and your context. There is no keyword router, category flag, or web search.
 
 ## Built-in catalog
 
-A plain “check news” means US national news (NPR and PBS). World news, science and
-health, technology, and US policy and government each have their own sources below;
-ask for them by topic or by publication. The catalog is a curated sample, not
-comprehensive coverage, and can miss relevant reporting. Local news is not covered.
+The catalog holds 21 news outlets, a [search of research papers](#research-literature),
+and two sources of official US statistics for checking numeric claims. General
+outlets such as NPR and the BBC are read only through their science, health, and
+technology sections. Politics, business, sport, and local news are not covered,
+and the model says so when asked. The catalog is a curated sample, not
+comprehensive coverage, and can miss relevant reporting.
 
-| ID | Publication | Coverage | Feed |
+| ID | Publication | Coverage | Feeds |
 |---|---|---|---|
-| `npr` | NPR | US national affairs and major world stories | [RSS](https://feeds.npr.org/1001/rss.xml) |
-| `pbs` | PBS NewsHour | US public-interest news, politics, policy | [RSS](https://www.pbs.org/newshour/feeds/rss/headlines) |
-| `ars-technica` | Ars Technica | Computing, science, security, AI | [RSS](https://feeds.arstechnica.com/arstechnica/index) |
-| `techcrunch` | TechCrunch | Startups, technology businesses, commercial AI | [RSS](https://techcrunch.com/feed/) |
-| `mit-technology-review` | MIT Technology Review | Emerging technology, AI research and impacts | [RSS](https://www.technologyreview.com/feed/) |
-| `marketing-dive` | Marketing Dive | Advertising, brands, campaigns, marketing platforms | [RSS](https://www.marketingdive.com/feeds/news/) |
-| `federal-reserve` | Federal Reserve | Primary US monetary-policy and banking announcements | [RSS](https://www.federalreserve.gov/feeds/press_all.xml) |
-| `cnbc` | CNBC | Business, companies, markets, economics | [RSS](https://www.cnbc.com/id/100003114/device/rss/rss.html) |
-| `bbc-news` | BBC News | World news from the UK public broadcaster | [RSS](https://feeds.bbci.co.uk/news/world/rss.xml) |
-| `the-guardian` | The Guardian | International news and analysis | [RSS](https://www.theguardian.com/world/rss) |
-| `dw` | Deutsche Welle | English-language international news from Germany's public broadcaster, strong on Europe, Africa, and Asia | [RSS](https://rss.dw.com/rdf/rss-en-all) |
-| `al-jazeera` | Al Jazeera | International news with strong Middle East, Africa, and Global South coverage | [RSS](https://www.aljazeera.com/xml/rss/all.xml) (summaries only) |
-| `sciencedaily` | ScienceDaily | Summaries of new research across science, health, environment, and technology, based on university and journal press releases rather than independent reporting | [RSS](https://www.sciencedaily.com/rss/all.xml) |
-| `quanta-magazine` | Quanta Magazine | In-depth explanatory journalism on mathematics, physics, biology, and computer science research | [RSS](https://www.quantamagazine.org/feed/) |
-| `nasa` | NASA | Official NASA news releases on missions, launches, space science, and agency announcements | [RSS](https://www.nasa.gov/news-release/feed/) |
-| `scientific-american` | Scientific American | Science news and explanation for general readers across space, health, environment, technology, and mathematics | [RSS](https://www.scientificamerican.com/platform/syndication/rss/) |
-| `science-news` | Science News | Independent nonprofit reporting on new research, usually naming the study and journal behind each story | [RSS](https://www.sciencenews.org/feed) |
-| `phys-org` | Phys.org | High-volume science news, largely republished from university and journal press releases | [RSS](https://phys.org/rss-feed/) |
-| `live-science` | Live Science | Popular science news on space, health, animals, archaeology, and the planet | [RSS](https://www.livescience.com/feeds/all) |
-| `the-conversation` | The Conversation | Explanatory articles written by academic researchers about their own fields | [Atom](https://theconversation.com/us/technology/articles.atom) |
-| `science-magazine` | Science | News from the journal Science on research and science policy | [RSS](https://www.science.org/rss/news_current.xml) (summaries only) |
-| `new-york-times` | The New York Times | Science and health reporting | [RSS](https://rss.nytimes.com/services/xml/rss/nyt/Science.xml) (summaries only) |
-| `stat-news` | STAT | Health, medicine, biotech, and pharmaceutical industry reporting | [RSS](https://www.statnews.com/feed/) |
-| `kff-health-news` | KFF Health News | US health policy, insurance, public health, and healthcare costs from a nonprofit newsroom | [RSS](https://kffhealthnews.org/feed/) |
-| `the-verge` | The Verge | Consumer technology, gadgets, platforms, and the technology industry, with product news and reviews | [RSS](https://www.theverge.com/rss/index.xml) |
-| `wired` | WIRED | Technology and its effects on culture, business, security, and science, including longer features | [RSS](https://www.wired.com/feed/rss) |
-| `github-blog` | GitHub Blog | Official GitHub posts on developer tools, product changes, open source, and software security | [RSS](https://github.blog/feed/) |
-| `lwn` | LWN.net | Linux kernel, free software, and open-source community news for a technical audience | [RSS](https://lwn.net/headlines/rss) (summaries only) |
-| `politico` | Politico | US politics, Congress, the White House, and campaigns | [RSS](https://rss.politico.com/politics-news.xml) (summaries only) |
-| `the-hill` | The Hill | US congressional, administration, and campaign news with frequent short updates | [RSS](https://thehill.com/homenews/feed/) |
-| `propublica` | ProPublica | Nonprofit investigative journalism on US government, business, justice, and public-interest accountability | [RSS](https://www.propublica.org/feeds/propublica/main) |
-| `scotusblog` | SCOTUSblog | US Supreme Court cases, opinions, arguments, and analysis | [RSS](https://www.scotusblog.com/feed/) |
-| `sec` | SEC | Official US Securities and Exchange Commission press releases on enforcement actions, rules, and agency announcements | [RSS](https://www.sec.gov/news/pressreleases.rss) |
-| `gao` | GAO | US Government Accountability Office reports and testimony auditing federal programs and spending | [RSS](https://www.gao.gov/rss/reports.xml) |
-| `justice-department` | US Department of Justice | Official US Department of Justice press releases on prosecutions, settlements, and enforcement | [RSS](https://www.justice.gov/news/rss?m=1) |
-
-| `arxiv` | arXiv | New AI, machine learning, and computational linguistics preprints with abstracts | [RSS](https://rss.arxiv.org/rss/cs.AI+cs.LG+cs.CL) |
+| `npr` | NPR | NPR's science, health, and technology reporting for a general US audience. Its politics and general news are not read. | [1](https://feeds.npr.org/1007/rss.xml), [2](https://feeds.npr.org/1128/rss.xml), [3](https://feeds.npr.org/1019/rss.xml) |
+| `pbs` | PBS NewsHour | PBS NewsHour's science and health reporting, including wire reports it republishes. Its politics and general news are not read. | [1](https://www.pbs.org/newshour/feeds/rss/science), [2](https://www.pbs.org/newshour/feeds/rss/health) |
+| `ars-technica` | Ars Technica | Technology, software, computing, science, security, and AI developments for technically interested readers. | [1](https://feeds.arstechnica.com/arstechnica/index) |
+| `techcrunch` | TechCrunch | Technology businesses, startups, venture capital, software products, and commercial AI developments. | [1](https://techcrunch.com/feed/) |
+| `mit-technology-review` | MIT Technology Review | Emerging technology, artificial intelligence research and impacts, and technology policy. Some articles require a subscription; feed summaries may be all that is available. | [1](https://www.technologyreview.com/feed/) |
+| `bbc-news` | BBC News | The UK public broadcaster's science and environment, health, and technology reporting. Its world and politics news are not read. | [1](https://feeds.bbci.co.uk/news/science_and_environment/rss.xml), [2](https://feeds.bbci.co.uk/news/health/rss.xml), [3](https://feeds.bbci.co.uk/news/technology/rss.xml) |
+| `the-guardian` | The Guardian | The Guardian's science and technology reporting, with analysis and opinion pieces among the news. Its world and politics news are not read. | [1](https://www.theguardian.com/science/rss), [2](https://www.theguardian.com/technology/rss) |
+| `sciencedaily` | ScienceDaily | Summaries of new research across science, health, environment, and technology, based on university and journal press releases rather than independent reporting. | [1](https://www.sciencedaily.com/rss/all.xml) |
+| `quanta-magazine` | Quanta Magazine | In-depth explanatory journalism on mathematics, physics, biology, and computer science research. Publishes a few long articles a week. | [1](https://www.quantamagazine.org/feed/) |
+| `nasa` | NASA | Official NASA news releases on missions, launches, space science, and agency announcements. Primary agency statements, not independent reporting. | [1](https://www.nasa.gov/news-release/feed/) |
+| `scientific-american` | Scientific American | Science news and explanation for general readers across space, health, environment, technology, and mathematics. | [1](https://www.scientificamerican.com/platform/syndication/rss/) |
+| `science-news` | Science News | Independent nonprofit reporting on new research across the sciences, usually naming the study and journal behind each story. | [1](https://www.sciencenews.org/feed) |
+| `phys-org` | Phys.org | High-volume science news across physics, earth science, biology, chemistry, and space, largely republished from university and journal press releases. | [1](https://phys.org/rss-feed/) |
+| `live-science` | Live Science | Popular science news on space, health, animals, archaeology, and the planet, written for a broad audience. | [1](https://www.livescience.com/feeds/all) |
+| `the-conversation` | The Conversation | Explanatory articles on science, health, environment, and technology written by academic researchers about their own fields, edited by journalists. Analysis and explanation rather than breaking news. | [1](https://theconversation.com/us/technology/articles.atom) |
+| `science-magazine` | Science | News from the journal Science on research, science policy, and the scientific community. Feed summaries only: the publisher does not allow article retrieval. | [1](https://www.science.org/rss/news_current.xml) (summaries only) |
+| `new-york-times` | The New York Times | Science and health reporting from The New York Times. Feed summaries only: the publisher does not allow article retrieval. | [1](https://rss.nytimes.com/services/xml/rss/nyt/Science.xml) (summaries only) |
+| `stat-news` | STAT | Health, medicine, biotech, and pharmaceutical industry reporting. Many articles require a subscription; feed summaries may be all that is available. | [1](https://www.statnews.com/feed/) |
+| `kff-health-news` | KFF Health News | US health policy, insurance, public health, and healthcare costs from a nonprofit newsroom. | [1](https://kffhealthnews.org/feed/) |
+| `the-verge` | The Verge | Consumer technology, gadgets, platforms, and the technology industry, with product news and reviews. | [1](https://www.theverge.com/rss/index.xml) |
+| `wired` | WIRED | Technology and its effects on culture, business, security, and science, including longer features. | [1](https://www.wired.com/feed/rss) |
 
 Sources marked “summaries only” refuse automated article retrieval (through
 robots rules or by blocking the request), so answers can cite their feed summaries
@@ -63,10 +51,8 @@ and [SDK registration](sdk.md#source-definitions).
 
 ## Science news across outlets
 
-Twenty-one of the outlets above also declare `science_feeds`: the feeds of their
-science, health, and technology reporting. For a general outlet these are its
-section feeds (NPR's science, health, and technology feeds, for example); for a
-science outlet they are its only feed. `app.news()` and the web app's news page
+Every outlet above declares `science_feeds`: the feeds of its science, health,
+and technology reporting, up to four of them. `app.news()` and the web app's news page
 read them all and group the headlines into stories.
 
 - **No model is involved.** Two headlines from different outlets are one story
@@ -103,8 +89,6 @@ records are cited like any other evidence, with the kind `api record`.
 
 | ID | Parameters | Evidence | Tables for figures |
 |---|---|---|---|
-| `hacker-news` | `query`: keywords, or empty for the current front page | Story titles, points, comment counts, and submitted links; keyword results are limited to the date window | The stories with points, comments, and submitter |
-| `weather` | `place`: a city or town, optionally with a region or country; `days` of forecast (1 to 7, default 3); `units`: `metric` or `imperial` | Current conditions and the daily forecast for the place it resolved, with local observation time | Current conditions, the location, hourly temperature, and the daily forecast |
 | `us-treasury` | `dataset`: `debt`, `interest-rates`, or `exchange-rates`; `days` of history for `debt` (7 to 3650, default 30) | The latest published figures with their record date; for `debt`, also the range of the history retrieved | `debt`: the three debt figures by day. Others: name and value |
 | `bls` | `series`: `unemployment-rate`, `labor-force-participation`, `nonfarm-payrolls`, `average-hourly-earnings`, `consumer-prices`, or `core-consumer-prices`; `years` of history (1 to 9, default 5) | The latest monthly value and the past year of values, with preliminary figures marked | The series by month; earnings and price series add the 12-month percent change |
 
@@ -112,10 +96,7 @@ Each is defined in Python with a parameter model. Parameters are validated befor
 any request is made; invalid ones are returned to the model to correct. A source
 requests only its own documented endpoints, so the model cannot choose a host or
 path. Requests use the same bounded HTTP adapter as feeds, so address checks,
-robots rules, byte limits, and the request budget all apply. Weather comes from [Open-Meteo](https://open-meteo.com/)
-forecast models (CC BY 4.0, free for non-commercial use); it is not an official
-warning or alert service. Hacker News points and comments measure attention, not
-accuracy. A Treasury record date is a
+robots rules, byte limits, and the request budget all apply. A Treasury record date is a
 reporting period rather than a publication time, so those records are not
 filtered by the date window; the same holds for a Bureau of Labor Statistics
 reference month. BLS figures come from its public API without a key, which
@@ -166,8 +147,7 @@ What this does not do:
 A `robots.txt` file tells crawlers which pages not to collect. Some public data
 APIs disallow all crawlers on their API host while documenting that host for
 programs to call. A data source can therefore declare the API hosts it calls, and
-requests to exactly those hosts skip the robots check. The weather source
-does (`api.open-meteo.com` and `geocoding-api.open-meteo.com`), and so does the
+requests to exactly those hosts skip the robots check. The
 Bureau of Labor Statistics source (`api.bls.gov`) and the literature source
 (`www.ebi.ac.uk` and `export.arxiv.org`). Feeds, articles,
 discovery, and every other host are still checked, and address checks, size

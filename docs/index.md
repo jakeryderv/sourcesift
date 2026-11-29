@@ -1,13 +1,16 @@
 # SourceSift
 
-SourceSift is a research assistant with a local web app, a Python SDK, and a CLI for “check news,” “check tech,” and research
-with explicit context. The model selects from registered source descriptions;
-Python retrieves and normalizes evidence, preserves provenance, and supplies
-references for the answer.
+SourceSift reads science, health, and technology news and sets it beside the
+research literature. It shows how several outlets report one story, then how the
+story's claims relate to published papers: consistent with them, contradicted,
+not addressed, or overstated. It gives no true-or-false verdicts. It runs as a
+local web app, a Python SDK, and a one-off CLI.
 
-Phases 1 and 2 implement supplied-text analysis and bounded research across 32
-sources covering US national and world news, technology, AI, science, health,
-business, marketing, finance, and US policy and government.
+The model selects from registered source descriptions; Python retrieves and
+normalizes evidence, preserves provenance, and supplies references for the
+answer. The catalog holds 21 news outlets, a search of research papers in Europe
+PMC and arXiv, and official US statistics from the Treasury and the Bureau of
+Labor Statistics. No source needs an API key.
 See [research and sources](research.md) for the catalog, freshness rules, and limits.
 Conversations run in `ssift web`, a local [web page](web.md) with saved chats and
 [artifacts](research.md#artifacts): documents with citations and charts that

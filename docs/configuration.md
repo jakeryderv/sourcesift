@@ -116,7 +116,7 @@ reopened.
 [sources]
 timezone = "America/Chicago" # default UTC; explicit IANA zone, not inferred locally
 recent_days = 7
-disabled = ["cnbc"]         # registered IDs; misspellings are errors
+disabled = ["wired"]        # registered IDs; misspellings are errors
 
 [[sources.custom]]
 id = "example-publication"

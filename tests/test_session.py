@@ -144,7 +144,7 @@ async def test_followups_retain_evidence_and_upgrade_second_article(
     assert session.evidence == ()
     calls = 0
     fifth = await session.run("Check news")
-    assert fifth.http_requests == 1
+    assert fifth.http_requests == 3
 
 
 @pytest.mark.asyncio

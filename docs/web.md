@@ -37,7 +37,7 @@ a narrow window the list hides behind the ☰ button.
 - Enter sends; Shift+Enter adds a line; the send button becomes Stop while a
   turn runs.
 - While the agent works, the turn shows what it is doing, one step per lookup
-  ("Getting data from Weather", "Checking NPR, BBC News", "Drawing a line
+  ("Searching research papers", "Checking NPR, BBC News", "Drawing a line
   chart"). Each step expands to show its parameters and what came back. When the
   answer arrives the list folds into one line, such as "3 steps · 10s".
 - A [figure](research.md#figures) appears in the answer where the model placed
