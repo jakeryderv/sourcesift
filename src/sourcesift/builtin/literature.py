@@ -111,6 +111,20 @@ def _words(query: str) -> list[str]:
     return re.findall(r"[^\W_]+(?:[-'][^\W_]+)*", query)
 
 
+def _distinctive(query: str) -> list[str]:
+    """Words worth requiring in a paper: not common ones, and not a year.
+
+    A year describes when a paper appeared, which its abstract seldom states;
+    ``since_year`` is the way to ask for recent work.
+    """
+    words = [
+        word
+        for word in _words(query)
+        if word.casefold() not in _COMMON and not re.fullmatch(r"(19|20)\d\d", word)
+    ]
+    return (words or _words(query))[:8]
+
+
 def _day(value: object) -> datetime | None:
     try:
         return datetime.fromisoformat(str(value)[:10]).replace(tzinfo=UTC)
@@ -122,19 +136,23 @@ def _same(title: str) -> str:
     return "".join(character for character in title.casefold() if character.isalnum())
 
 
-def _europe_pmc_url(params: LiteratureParams, limit: int) -> str:
+def _europe_pmc_url(
+    params: LiteratureParams, limit: int, *, strict: bool = True
+) -> str:
+    """A search of Europe PMC; ``strict=False`` drops the every-word requirement."""
     found = _DOI.search(params.query)
     if found:
         query = f'DOI:"{found[0].rstrip(".,;)")}"'
     else:
-        words = _words(params.query)
-        if params.order in _SORT:
+        if params.order in _SORT and strict:
             # Sorted by date or citations, a loose match brings unrelated papers
-            # to the top, so every word must be in the title or abstract.
-            narrowed = [w for w in words if w.casefold() not in _COMMON] or words
-            query = " AND ".join(f"TITLE_ABS:{word}" for word in narrowed[:8])
+            # to the top, so every distinctive word must be in the title or
+            # abstract.
+            query = " AND ".join(
+                f"TITLE_ABS:{word}" for word in _distinctive(params.query)
+            )
         else:
-            query = " ".join(words)
+            query = " ".join(_words(params.query))
         if params.kind == "reviews":
             query = f"({query}) AND {_REVIEWS}"
         if params.since_year:
@@ -145,7 +163,7 @@ def _europe_pmc_url(params: LiteratureParams, limit: int) -> str:
         "resultType": "core",
         "pageSize": limit,
     }
-    if not found and params.order in _SORT:
+    if not found and params.order in _SORT and strict:
         options["sort"] = _SORT[params.order]
     return _EUROPE_PMC + urlencode(options)
 
@@ -238,7 +256,7 @@ def _arxiv_url(params: LiteratureParams, limit: int) -> str | None:
         return None
     if _DOI.search(params.query):
         return None
-    words = [w for w in _words(params.query) if w.casefold() not in _COMMON][:8]
+    words = _distinctive(params.query)
     if not words:
         return None
     return _ARXIV + urlencode(
@@ -326,22 +344,41 @@ async def literature(params: LiteratureParams, context: FetchContext) -> SourceR
     limit = min(context.limit, _PER_SEARCH)
     found: list[list[Record]] = []
     problems: list[str] = []
-    for name, url in (
-        ("Europe PMC", _europe_pmc_url(params, limit)),
-        ("arXiv", _arxiv_url(params, limit)),
-    ):
+
+    async def europe_pmc() -> list[Record]:
+        # The service sometimes times out and answers at once when asked again.
+        async def ask(url: str) -> list[Record]:
+            try:
+                return _europe_pmc_records(await context.get(url), limit)
+            except RetrievalError:
+                return _europe_pmc_records(await context.get(url), limit)
+
+        records = await ask(_europe_pmc_url(params, limit))
+        loose = _europe_pmc_url(params, limit, strict=False)
+        if not records and loose != _europe_pmc_url(params, limit):
+            records = await ask(loose)
+            if records:
+                problems.append(
+                    "No paper has every search word in its title or abstract; "
+                    "these are the closest matches by relevance instead of "
+                    f"{params.order.replace('_', ' ')}."
+                )
+        return records
+
+    async def arxiv() -> list[Record]:
+        url = _arxiv_url(params, limit)
         if url is None:
-            continue
+            return []
+        return _arxiv_records(await context.get(url), params.since_year, limit)
+
+    answered = 0
+    for name, search in (("Europe PMC", europe_pmc), ("arXiv", arxiv)):
         try:
-            page = await context.get(url)
-            found.append(
-                _europe_pmc_records(page, limit)
-                if name == "Europe PMC"
-                else _arxiv_records(page, params.since_year, limit)
-            )
+            found.append(await search())
+            answered += 1
         except RetrievalError as exc:
             problems.append(f"{name}: {exc}")
-    if not found:
+    if not answered:
         raise RetrievalError(" ".join(problems) or "No index could be searched.")
     # A paper both indexes hold is taken from the first, which has the journal's
     # details; then the indexes alternate so neither crowds out the other.

@@ -1901,3 +1901,62 @@ async def test_a_request_limited_to_named_publications_can_still_search_papers()
     )
     reply: Any = await run.query_source("literature", {"query": "satellites"})
     assert len(reply["evidence"]) == 5
+
+
+@pytest.mark.asyncio
+async def test_literature_recovers_from_an_empty_strict_search_and_a_timeout():
+    from urllib.parse import parse_qs, urlsplit
+
+    from sourcesift.builtin import literature
+
+    registry = SourceRegistry([literature.source])
+    empty = {"resultList": {"result": []}}
+
+    async def ask(params, replies):
+        fetcher = AsyncMock()
+        asked = []
+
+        async def get(url, **options):
+            asked.append(parse_qs(urlsplit(url).query))
+            reply = replies.pop(0)
+            if isinstance(reply, RetrievalError):
+                raise reply
+            return page(json.dumps(reply), url, "application/json")
+
+        fetcher.get.side_effect = get
+        run = Research(
+            Settings(), registry, fetcher, "x", toolkit=Toolkit([literature])
+        )
+        reply: Any = await run.query_source("literature", params)
+        return reply, asked
+
+    # A year or a common word is never required of a paper's title or abstract.
+    sorted_search = {
+        "query": "the alpha-gal syndrome tick 2023",
+        "kind": "reviews",
+        "order": "most_cited",
+    }
+    reply, asked = await ask(sorted_search, [empty, EUROPE_PMC])
+    assert asked[0]["query"][0].startswith(
+        "(TITLE_ABS:alpha-gal AND TITLE_ABS:syndrome AND TITLE_ABS:tick) AND "
+    )
+    # Nothing has every word: the closest matches by relevance are returned,
+    # still limited to reviews, with a note saying so.
+    assert asked[1]["query"][0].startswith(
+        "(the alpha-gal syndrome tick 2023) AND (PUB"
+    )
+    assert "sort" not in asked[1] and len(reply["evidence"]) == 3
+    assert any(
+        "closest matches by relevance instead of most cited" in note
+        for note in reply["limitations"]
+    )
+    # A search that was already loose is not repeated when it finds nothing.
+    reply, asked = await ask({"query": "alpha-gal", "kind": "reviews"}, [empty])
+    assert len(asked) == 1 and reply["evidence"] == []
+    # A timeout is tried once more before the index counts as failed.
+    reply, asked = await ask(
+        {"query": "alpha-gal", "kind": "reviews"},
+        [RetrievalError("HTTP request failed or timed out."), EUROPE_PMC],
+    )
+    assert len(asked) == 2 and len(reply["evidence"]) == 3
+    assert not any("timed out" in note for note in reply["limitations"])
