@@ -152,13 +152,19 @@ def parse_article(page: Page, max_chars: int) -> ParsedItem:
         raise RetrievalError("Article is not an HTML document.")
     parser = _HTML()
     parser.feed(page.body.decode("utf-8", errors="replace"))
-    text = extract(
-        page.body,
-        url=page.url,
-        include_comments=False,
-        include_tables=False,
-        favor_precision=True,
-    )
+    text = None
+    # Strict extraction finds nothing on some layouts whose text is all there;
+    # the default keeps a little page furniture but reads the article.
+    for strict in (True, False):
+        text = extract(
+            page.body,
+            url=page.url,
+            include_comments=False,
+            include_tables=False,
+            favor_precision=strict,
+        )
+        if text and len(text.strip()) >= 80:
+            break
     if not text or len(text.strip()) < 80:
         raise RetrievalError(
             "No usable article text; the page may require login or JavaScript."

@@ -360,6 +360,20 @@ def test_discovery_and_article_extraction():
         parse_article(page(b"<html><body>Login</body></html>"), 1000)
 
 
+def test_article_extraction_falls_back_when_the_strict_pass_finds_nothing(monkeypatch):
+    from sourcesift.retrieval import parsing
+
+    passes = []
+
+    def extract(body, **options):
+        passes.append(options.get("favor_precision", False))
+        return None if options.get("favor_precision") else "Body text. " * 20
+
+    monkeypatch.setattr(parsing, "extract", extract)
+    item = parse_article(page(ARTICLE, "https://example.com/story", "text/html"), 10000)
+    assert item.text.startswith("Body text.") and passes == [True, False]
+
+
 @pytest.mark.asyncio
 async def test_dns_and_pinning(monkeypatch):
     async def resolve(host, port, **kwargs):
