@@ -2,6 +2,28 @@
 
 Release Please maintains this file through reviewed release PRs.
 
+## [0.9.0](https://github.com/jakeryderv/sourcesift/compare/v0.8.0...v0.9.0) (2026-11-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* narrow the catalog to science, health, and technology news ([#66](https://github.com/jakeryderv/sourcesift/issues/66))
+
+### Features
+
+* group science news into stories across outlets ([#61](https://github.com/jakeryderv/sourcesift/issues/61)) ([5375b65](https://github.com/jakeryderv/sourcesift/commit/5375b655bf80d0fb1884d168a9bceb6dafb15dc4))
+* let the model scan the grouped science news ([#64](https://github.com/jakeryderv/sourcesift/issues/64)) ([450adcc](https://github.com/jakeryderv/sourcesift/commit/450adcca332b4c565007ef7f21c0054d71339364))
+* narrow the catalog to science, health, and technology news ([#66](https://github.com/jakeryderv/sourcesift/issues/66)) ([15edbf7](https://github.com/jakeryderv/sourcesift/commit/15edbf72c448ea52cfb0dd3519efa0c0d2f57199))
+* open a new chat on science news and compare a story with research ([#63](https://github.com/jakeryderv/sourcesift/issues/63)) ([aea4661](https://github.com/jakeryderv/sourcesift/commit/aea4661f940f18dd8b4a86a8676e19e6092fccc7))
+* search research papers so news can be compared with research ([#58](https://github.com/jakeryderv/sourcesift/issues/58)) ([c84ee31](https://github.com/jakeryderv/sourcesift/commit/c84ee3136b68b507a53b3a326c2b65326b431ad0))
+
+
+### Bug Fixes
+
+* make paper searches recover from empty and failed requests ([#62](https://github.com/jakeryderv/sourcesift/issues/62)) ([7c8a261](https://github.com/jakeryderv/sourcesift/commit/7c8a261a70beb79abc729ac9ef2c85a1b91f386f))
+* read articles on pages where strict extraction finds nothing ([#60](https://github.com/jakeryderv/sourcesift/issues/60)) ([2b8328b](https://github.com/jakeryderv/sourcesift/commit/2b8328b5e52a505f909f71f9fadc53249d84bc55))
+* report outlets the news scan listed as sources used ([#65](https://github.com/jakeryderv/sourcesift/issues/65)) ([ffa44dd](https://github.com/jakeryderv/sourcesift/commit/ffa44dd0bc7e59260ade2ca98e566477d1ca1d08))
+
 ## [0.8.0](https://github.com/jakeryderv/sourcesift/compare/v0.7.0...v0.8.0) (2026-11-25)
 
 
