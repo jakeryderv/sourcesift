@@ -1,20 +1,22 @@
 # SourceSift
 
-SourceSift is a research agent with a local web app, a Python SDK, and a one-off CLI. Requests such as
-“check news” or “check tech” select registered sources using descriptions, coverage
-metadata, and optional user context, then return answers with evidence references.
+SourceSift reads science, health, and technology news and sets it beside the
+research literature. It has a local web app, a Python SDK, and a one-off CLI.
 
-**Phases 1–3 are implemented:** supplied-text analysis, semantic source
-selection, RSS/Atom retrieval, feed discovery, and bounded article extraction.
-The web app keeps saved conversations and shows artifacts: documents the agent
-writes, with citations and charts, that export through [Quarto](https://quarto.org)
-when it is installed.
-The built-in catalog of 41 sources covers US national and world news, technology,
-AI, science, health, research preprints, business, marketing, finance, and US policy and government,
-including live data from Hacker News, the US Treasury, the Bureau of Labor Statistics, and a worldwide weather forecast,
-and a search of research papers in Europe PMC and arXiv so a news report can be compared with the research behind it.
-Science, health, and technology headlines from 21 outlets are grouped into stories across outlets. Sources and dates are explicit; missing evidence
-and access failures are disclosed. The SDK is an early API and may evolve before 1.0.
+- **The news, grouped.** The web app opens on recent stories from 21 outlets,
+  grouped when several outlets report the same one.
+- **Outlets compared.** Pick a story and the agent reads each outlet's report and
+  says what they agree on and where they differ.
+- **Set beside research.** It then searches papers in Europe PMC and arXiv and
+  says how the story's claims relate to them: consistent, contradicted, not
+  addressed, or overstated. It gives no true-or-false verdicts.
+
+Every claim carries a reference with its source and date, and missing evidence
+and access failures are disclosed. Papers are read by abstract only. The catalog
+also holds US Treasury and Bureau of Labor Statistics figures for checking
+numbers, and the agent can write cited documents with charts that export through
+[Quarto](https://quarto.org) when it is installed. No source needs an API key.
+The SDK is an early API and may evolve before 1.0.
 
 ## Project Documentation
 
@@ -47,12 +49,12 @@ Set `OPENROUTER_API_KEY` securely in your environment, then select a model:
 ```sh
 export SOURCESIFT_MODEL=openai/gpt-6.1-sol
 export SOURCESIFT_REASONING_EFFORT=medium
-ssift web                                      # chat in the browser
-ssift ask "Check news"
-ssift ask "Check tech and AI"
-ssift ask "What is Hacker News discussing right now?"
-ssift ask "Check world news" --artifact        # also saves the answer as an artifact
-ssift ask "Check news" --json | jq .references # one JSON object for other programs
+ssift web                                      # science news, and chat, in the browser
+ssift ask "What is in science news this week?"
+ssift ask "What are outlets saying about the new asteroid images, and do they agree?"
+ssift ask "How does this report relate to the research? https://example.com/report"
+ssift ask "Check health news" --artifact       # also saves the answer as an artifact
+ssift ask "Check science news" --json | jq .references # one JSON object for other programs
 ssift ask "Summarize this document" --file report.md
 cat report.md | ssift ask "Summarize this" > summary.md
 ssift web --continue                           # reopen the latest saved conversation

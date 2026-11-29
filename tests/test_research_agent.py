@@ -50,7 +50,7 @@ def configure(monkeypatch, respond, *, fail=False, limits=None):
         Settings(
             agent=AgentSettings(model="example/test", api_key="test-key"),
             limits=limits or Limits(),
-            sources=SourcesSettings(disabled=("cnbc",)),
+            sources=SourcesSettings(disabled=("wired",)),
         )
     )
 
@@ -105,13 +105,14 @@ def test_real_tools_citation_repair_and_render(monkeypatch, bad_answer):
     result = app.run_sync("Check NPR only")
     assert result.usage.requests == 3
     assert result.selected_sources == ("npr",)
-    assert result.http_requests == 1
+    # NPR's science, health, and technology feeds.
+    assert result.http_requests == 3
     assert result.references[0].url == "https://www.npr.org/story"
     assert result.references[0].kind == "feed_summary"
     for output_format in ["plain", "markdown"]:
         rendered = cli.render_result(result, output_format)
         assert "[S1]" in rendered and "https://www.npr.org/story" in rendered
-        assert "Retrieved from: https://feeds.npr.org/1001/rss.xml" in rendered
+        assert "Retrieved from: https://feeds.npr.org/1007/rss.xml" in rendered
         assert "Published:" in rendered and "\x1b" not in rendered
 
 

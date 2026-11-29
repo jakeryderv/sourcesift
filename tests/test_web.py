@@ -9,14 +9,18 @@ from contextlib import asynccontextmanager
 import pytest
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+from sample_source import hacker_news
 from starlette.testclient import TestClient
 
 from sourcesift import AgentSettings, ArtifactsSettings, Settings, SourceSift, cli
 from sourcesift import export as export_module
 from sourcesift.agents import runtime
+from sourcesift.builtin import BUILTIN_CATALOG, DATA_SOURCES
+from sourcesift.core import application
 from sourcesift.core.config import SessionsSettings
 from sourcesift.errors import InputError
 from sourcesift.export import export_artifact, export_formats
+from sourcesift.extend import Toolkit
 from sourcesift.retrieval.http import Fetcher, Page
 from sourcesift.web.server import create_app, render_markdown
 
@@ -64,6 +68,13 @@ def served(monkeypatch, tmp_path):
 
     monkeypatch.setattr(runtime, "_openrouter_model", model)
     monkeypatch.setattr(Fetcher, "get", get)
+    # A sample data source stands in for a built-in one that returns a table.
+    monkeypatch.setattr(
+        application, "BUILTIN_CATALOG", (*BUILTIN_CATALOG, hacker_news.source)
+    )
+    monkeypatch.setattr(
+        application, "builtin_toolkit", lambda: Toolkit([*DATA_SOURCES, hacker_news])
+    )
     core = SourceSift(
         Settings(
             agent=AgentSettings(model="example/test", api_key="test-key"),
@@ -118,7 +129,7 @@ def test_turn_streams_progress_then_a_result_with_a_figure(served):
     client, fetched = served
     session = client.post("/api/sessions", json={}, headers=AUTH).json()
     assert session["model"] == "example/test" and session["turns"] == []
-    assert len(session["sources"]) == 41
+    assert len(session["sources"]) == 25
     assert {"id", "name", "kind", "description", "enabled"} <= set(
         session["sources"][0]
     )

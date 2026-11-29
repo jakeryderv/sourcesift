@@ -81,7 +81,7 @@ async def evaluate(case: dict, output: Path) -> bool:
 
     actual_get = Fetcher.get
 
-    async def get(fetcher: Fetcher, url: str) -> Page:
+    async def get(fetcher: Fetcher, url: str, **options: bool) -> Page:
         if case.get("fixture"):
             fetcher.requests += 1
             if case["fixture"] == "unavailable":
@@ -91,7 +91,7 @@ async def evaluate(case: dict, output: Path) -> bool:
                     "Only the synthetic feed is available in this fixture."
                 )
             return Page(url, url, fixture_feed(captured[0].now), "application/rss+xml")
-        return await actual_get(fetcher, url)
+        return await actual_get(fetcher, url, **options)
 
     overrides = {
         "context": {"files": []},

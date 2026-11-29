@@ -236,7 +236,7 @@ session.reset()  # clears history and reloads configured/initial context files
 ```
 
 `session.sources` lists every catalog source with whether the conversation may use
-it, and `session.enable_sources(["npr", "hacker-news"])` limits later turns to
+it, and `session.enable_sources(["npr", "literature"])` limits later turns to
 those IDs until `reset()`.
 
 `Result.steps` lists what the agent did in plain language, one step per tool
