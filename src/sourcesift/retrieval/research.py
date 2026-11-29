@@ -122,6 +122,10 @@ class Research:
         self.now = now or datetime.now(UTC)
         self.window: ResearchWindow | None = None
         self.selected: list[str] = []
+        # Outlets whose reports science_news listed. They are reported with the
+        # selected sources but do not count against the source limit, because
+        # the application's news desk read them, not this request.
+        self.scanned: list[str] = []
         self._notes: list[str] = []
         self.evidence: dict[str, Evidence] = {}
         self.previous = dict(previous or {})
@@ -426,6 +430,8 @@ class Research:
                 )
                 self._add(parsed, page, item.source_id, "feed_summary")
                 if item.url in self.evidence:
+                    if item.source_id not in self.scanned:
+                        self.scanned.append(item.source_id)
                     listed.append(
                         {
                             "outlet": item.source,
