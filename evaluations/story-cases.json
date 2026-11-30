@@ -1,0 +1,150 @@
+[
+ {
+  "id": "sciencedaily-01",
+  "group": "indexed",
+  "outlet": "ScienceDaily",
+  "url": "https://www.sciencedaily.com/releases/2026/11/261127203635.htm",
+  "title": "Memory loss may not be the first warning sign of Alzheimer’s",
+  "study": [
+   "10.1038/s41467-026-74817-z"
+  ]
+ },
+ {
+  "id": "sciencedaily-02",
+  "group": "indexed",
+  "outlet": "ScienceDaily",
+  "url": "https://www.sciencedaily.com/releases/2026/11/261129014716.htm",
+  "title": "LSD and psilocybin leave surprisingly different marks on the brain",
+  "study": [
+   "10.1038/s41467-026-75890-0"
+  ]
+ },
+ {
+  "id": "sciencedaily-03",
+  "group": "indexed",
+  "outlet": "ScienceDaily",
+  "url": "https://www.sciencedaily.com/releases/2026/11/261128005831.htm",
+  "title": "Why damaged nerves struggle to heal may come down to a single protein",
+  "study": [
+   "10.1038/s41586-026-10295-z"
+  ]
+ },
+ {
+  "id": "sciencedaily-04",
+  "group": "indexed",
+  "outlet": "ScienceDaily",
+  "url": "https://www.sciencedaily.com/releases/2026/11/261127203622.htm",
+  "title": "Brain scans reveal that autistic brains are far more diverse than expected",
+  "study": [
+   "10.1523/JNEUROSCI.0055-26.2026"
+  ]
+ },
+ {
+  "id": "sciencedaily-05",
+  "group": "indexed",
+  "outlet": "ScienceDaily",
+  "url": "https://www.sciencedaily.com/releases/2026/11/261126063330.htm",
+  "title": "Black hole collisions may obey a surprisingly simple law of nature",
+  "study": [
+   "10.1103/hvp6-ydbq"
+  ]
+ },
+ {
+  "id": "phys-org-06",
+  "group": "indexed",
+  "outlet": "Phys.org",
+  "url": "https://phys.org/news/2026-11-bumblebee-workers-housed-longer-nestmates.html",
+  "title": "Bumblebee workers housed alone lived three times longer than their nestmates",
+  "study": [
+   "10.1098/rsbl.2026.0384"
+  ]
+ },
+ {
+  "id": "phys-org-07",
+  "group": "indexed",
+  "outlet": "Phys.org",
+  "url": "https://phys.org/news/2026-11-adhesive-tiny-blood-vessels.html",
+  "title": "Plant-inspired adhesive joins tiny blood vessels without stitches",
+  "study": [
+   "10.1126/science.aed8712"
+  ]
+ },
+ {
+  "id": "sciencedaily-08",
+  "group": "indexed",
+  "outlet": "ScienceDaily",
+  "url": "https://www.sciencedaily.com/releases/2026/11/261128014244.htm",
+  "title": "Early humans collected strange stones 500,000 years ago. Scientists may know why",
+  "study": [
+   "10.1002/evan.70051"
+  ]
+ },
+ {
+  "id": "ars-technica-09",
+  "group": "not_indexed",
+  "outlet": "Ars Technica",
+  "url": "https://arstechnica.com/science/2026/11/homo-erectus-lived-in-the-rainforest-alongside-denisovans/",
+  "title": "Homo erectus lived in the rainforest alongside Denisovans",
+  "study": [
+   "10.1038/s41586-026-11155-6",
+   "10.1038/s41586-026-11271-3"
+  ]
+ },
+ {
+  "id": "sciencedaily-10",
+  "group": "not_indexed",
+  "outlet": "ScienceDaily",
+  "url": "https://www.sciencedaily.com/releases/2026/11/261127203631.htm",
+  "title": "Ice at Mars’ north pole is far cleaner than scientists thought",
+  "study": [
+   "10.1038/s44453-026-00054-9"
+  ]
+ },
+ {
+  "id": "phys-org-11",
+  "group": "not_indexed",
+  "outlet": "Phys.org",
+  "url": "https://phys.org/news/2026-11-qubit-lifetime-error-syndrome.html",
+  "title": "Two experiments extend qubit lifetime without repeated error syndrome measurements",
+  "study": [
+   "10.1038/s41567-026-03528-5",
+   "10.1038/s41567-026-03493-z"
+  ]
+ },
+ {
+  "id": "sciencedaily-12",
+  "group": "not_indexed",
+  "outlet": "ScienceDaily",
+  "url": "https://www.sciencedaily.com/releases/2026/11/261126063328.htm",
+  "title": "Blackbirds may recognize venomous snakes without ever encountering them",
+  "study": [
+   "10.1093/beheco/arag089"
+  ]
+ },
+ {
+  "id": "wired-13",
+  "group": "indexed",
+  "outlet": "WIRED",
+  "url": "https://www.wired.com/story/mathematicians-spent-decades-making-a-sandwich-well-sort-of/",
+  "title": "Mathematicians Spent Decades Making a Sandwich—Well Sort Of",
+  "study": [
+   "2510.20765"
+  ]
+ },
+ {
+  "id": "bbc-news-14",
+  "group": "no_study",
+  "outlet": "BBC News",
+  "url": "https://www.bbc.co.uk/news/articles/cm98x7ky84g7o?at_medium=RSS&at_campaign=rss",
+  "title": "Coming off the pill: Why it's no longer the automatic choice when it comes to contraception",
+  "study": []
+ },
+ {
+  "id": "npr-15",
+  "group": "no_study",
+  "outlet": "NPR",
+  "url": "https://www.npr.org/2026/11/29/nx-s1-6054082/heres-how-to-safely-store-and-eat-your-holiday-leftovers",
+  "title": "Here's how to safely store and eat your holiday leftovers",
+  "study": []
+ }
+]

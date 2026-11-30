@@ -126,7 +126,10 @@ For the separate eight-case research evaluation, run
 `uv run --locked python scripts/research_eval.py` with the same environment.
 It makes live model calls and public feed requests; two cases substitute synthetic
 source fixtures. `--case named-only` runs one case. Ignored `evaluation-results/`
-records include evidence for manual relevance/citation review. See the
+records include evidence for manual relevance/citation review.
+`scripts/story_eval.py` is a second live evaluation: it gives the agent fifteen
+news reports whose underlying study is known and records whether that study was
+found and cited, and what each run cost. See the
 [research guide](docs/research.md) for scope and evaluation details.
 
 Run distribution validation locally with:
