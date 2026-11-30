@@ -26,11 +26,13 @@ The page opens in your default browser. The server stops with Ctrl+C.
 
 The page has three parts.
 
-**Conversations, on the left.** Every saved conversation, newest first, with the
-number of artifacts it holds. Click one to reopen it. Hover a row to rename or
+**Conversations, on the left.** Every saved conversation, newest first and
+grouped by day, with the number of artifacts it holds. Click one to reopen it. Hover a row to rename or
 delete it; deleting asks once more, then removes the conversation and its
 artifact files. **New chat** starts a conversation with every source enabled. On
-a narrow window the list hides behind the ☰ button.
+a narrow window the list hides behind the ☰ button. **Theme** at the bottom
+switches between the system's setting, light, and dark; the choice stays in
+that browser.
 
 **The chat, in the middle.**
 
@@ -38,18 +40,24 @@ a narrow window the list hides behind the ☰ button.
 - Enter sends; Shift+Enter adds a line; the send button becomes Stop while a
   turn runs.
 - While the agent works, the turn shows what it is doing, one step per lookup
-  ("Searching research papers", "Checking NPR, BBC News"). Each step expands to show its parameters and what came back. When the
+  ("Searching research papers", "Checking NPR, BBC News"), with the seconds so
+  far. Each step expands to show its parameters and what came back. When the
   answer arrives the list folds into one line, such as "3 steps · 10s".
 - Each numbered citation chip opens a preview beside it: the source's title and
   link, its publisher, kind, dates, any limitations, and the opening of the text
   that was read (for a paper, of its abstract). **Show in evidence** opens the
   Evidence panel at that reference; Escape or a click elsewhere closes the
-  preview. The line under an answer
-  ("2 sources · 1 note") expands to the same references and the answer's notes.
+  preview.
+- The line under an answer says what it rests on: each news report by its
+  outlet, and the number of research papers. A name opens the Evidence panel at
+  that reference. **Notes** lists what limits the answer.
+- A question started from the news page is shown as its task, the outlets as
+  links, and which outlets were left out and why.
 - **Copy** puts the answer's Markdown on the clipboard. **Keep as artifact**
   turns the answer into an artifact.
 - **Sources** lets you browse the catalog and choose which sources this chat may
-  use. **Evidence** lists everything retrieved in this chat.
+  use. **Evidence** lists everything retrieved in this chat, news reports and
+  research papers apart.
 
 **The side pane, on the right.** It opens for an artifact, the evidence list, or
 the source list, and closes with **Close**.
@@ -95,13 +103,15 @@ Each story:
 - **In several outlets** lists the stories carried by more than one outlet, the
   most widely carried first. **Latest** lists everything, newest first.
 - Each story shows the outlets reporting it; an outlet's name opens its report in
-  a new tab.
-- **Compare coverage and research** starts the chat on that story: the agent
+  a new tab. A name with a dashed outline is an outlet left out of the
+  comparison: only its feed summary can be read, its report is a video or a
+  stub, or it repeats another outlet's text.
+- **Compare outlets and the research** starts the chat on that story: the agent
   reads one report from each outlet (up to five), says what they agree on and
   where they differ, then finds the
   [research behind it](research.md#the-research-behind-a-report) and says how
   the story's claims relate to it. A story from one outlet offers **Check
-  against research** instead. The chat is named after the story.
+  against the research** instead. The chat is named after the story.
 - The question that is sent holds only outlet names and links, never a headline,
   so an outlet's wording cannot pass as your instruction.
 - Outlets that allow only their feed to be read (The New York Times, Science)

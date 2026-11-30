@@ -35,6 +35,7 @@ from sourcesift.errors import InputError, SourceSiftError
 from sourcesift.export import export_artifact, export_formats
 from sourcesift.models import Artifact, Result, SessionEvent
 from sourcesift.news import MAX_DAYS
+from sourcesift.retrieval.urls import hostname
 from sourcesift.sources import Source
 
 MAX_SESSIONS = 8
@@ -136,6 +137,7 @@ def _sources(session: Session) -> list[dict[str, Any]]:
         {
             "id": source.id,
             "name": source.name,
+            "host": hostname(str(source.website)).removeprefix("www."),
             "kind": source_kind(source),
             "description": source.description,
             "topics": source.topics,

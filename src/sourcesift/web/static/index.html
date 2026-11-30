@@ -9,17 +9,23 @@
 <body>
 <nav id="sidebar" aria-label="Conversations">
   <div class="side-head">
-    <h1>SourceSift</h1>
-    <button id="btn-new" type="button">New chat</button>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><svg class="icon" viewBox="0 0 20 20"><path d="M3 4h14l-5.5 6.5V16l-3 1.5v-7z" /></svg></span>
+      <h1>SourceSift</h1>
+    </div>
+    <button id="btn-new" type="button" class="with-icon"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>New chat</button>
   </div>
   <div id="conversations" class="conversations"></div>
   <p id="side-note" class="muted side-note" hidden></p>
+  <div class="side-foot">
+    <button id="btn-theme" type="button" class="ghost" title="Switch between the system, light, and dark themes">Theme: system</button>
+  </div>
 </nav>
 <main>
   <header class="bar">
     <button id="btn-side" type="button" class="ghost" aria-label="Show or hide conversations">☰</button>
     <h2 id="title" class="title">New chat</h2>
-    <span id="model" class="muted"></span>
+    <span id="model" class="model"></span>
     <span class="grow"></span>
     <button id="btn-artifacts" type="button" class="ghost" hidden>Artifacts</button>
     <button id="btn-sources" type="button" class="ghost">Sources</button>
@@ -31,7 +37,7 @@
   <div class="dock">
     <div id="toast" class="toast" role="status" hidden></div>
     <form id="composer">
-      <textarea id="prompt" rows="1" placeholder="Ask anything…" aria-label="Your question"></textarea>
+      <textarea id="prompt" rows="1" placeholder="Ask about a story, or paste a report's link…" aria-label="Your question"></textarea>
       <button id="send" type="submit" class="send" aria-label="Send">
         <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path class="icon-send" d="M10 16V4M4.5 9.5 10 4l5.5 5.5" /><rect class="icon-stop" x="5.5" y="5.5" width="9" height="9" rx="1.5" /></svg>
       </button>
@@ -49,7 +55,7 @@
 <template id="empty-state">
   <div id="empty" class="empty">
     <h2>Science news, and the research behind it</h2>
-    <p class="muted">Pick a story to compare how outlets report it and what the research says. Or ask about any report by pasting its link below.</p>
+    <p class="muted">Pick a story to see how outlets report it and how their claims relate to the research. Or paste a link to any report below.</p>
     <section id="news" class="news" aria-label="Recent science stories"></section>
   </div>
 </template>

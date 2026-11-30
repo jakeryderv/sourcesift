@@ -1,4 +1,4 @@
-import { el, formatWhen } from "/dom.js";
+import { count, el, formatWhen, icon } from "/dom.js";
 
 const $ = (id) => document.getElementById(id);
 const transcript = $("transcript");
@@ -82,6 +82,15 @@ function setRendered(node, html) {
 
 function safeUrl(url) { return /^https?:\/\//i.test(url) ? url : null; }
 
+// An outlet by its name where the catalog knows it, else its address.
+function publisherName(ref) {
+  const host = ref.publisher.replace(/^www\./, "");
+  // A paper's publisher is its journal, which says more than the index it came from.
+  if (ref.kind === "paper") return host;
+  const known = state.sources.find((source) => source.id === ref.source_id) ?? state.sources.find((source) => source.host && (host === source.host || host.endsWith(`.${source.host}`)));
+  return known?.name ?? host;
+}
+
 function referenceItem(ref) {
   const item = el("div", { class: "item", "data-ref": ref.id });
   const url = safeUrl(ref.url);
@@ -89,11 +98,20 @@ function referenceItem(ref) {
   const head = el("div");
   head.append(el("span", { class: "badge" }, ref.id.slice(1)), " ", title);
   const date = ref.published_at || ref.updated_at;
-  const meta = [ref.publisher, ref.kind.replaceAll("_", " "), date ? `published ${date.slice(0, 10)}` : null, `retrieved ${ref.retrieved_at.slice(0, 16).replace("T", " ")} UTC`];
-  item.append(head, el("div", { class: "meta" }, meta.filter(Boolean).join(" · ")));
-  for (const note of ref.limitations) item.append(el("div", { class: "meta" }, `Note: ${note}`));
+  const meta = [publisherName(ref), KINDS[ref.kind]?.[0] ?? ref.kind.replaceAll("_", " "), date ? `published ${date.slice(0, 10)}` : null, `read ${formatWhen(ref.retrieved_at)}`];
+  const line = el("div", { class: "meta", title: `Retrieved ${ref.retrieved_at.slice(0, 16).replace("T", " ")} UTC` }, meta.filter(Boolean).join(" · "));
+  item.append(head, line);
+  for (const note of ref.limitations) item.append(el("div", { class: "caveat" }, note));
   return item;
 }
+
+// Evidence kinds: what one item is called, and the heading over a group of them.
+const KINDS = {
+  article: ["news report", "News reports"],
+  feed_summary: ["feed summary", "Feed summaries"],
+  paper: ["research paper", "Research papers"],
+  api_record: ["record", "Records"],
+};
 
 // ---- Citation preview: a small card beside the number that was clicked ----------
 
@@ -142,14 +160,18 @@ function flash(body, id) {
 function createActivity(timed = false) {
   const root = el("div", { class: "activity working open" });
   const head = el("button", { type: "button", class: "activity-head", "aria-expanded": "true" });
-  const icon = el("span", { class: "spinner" });
+  const mark = el("span", { class: "spinner" });
   const text = el("span", { class: "activity-text" }, "Thinking…");
-  head.append(icon, text, el("span", { class: "chevron" }, "›"));
+  const clock = el("span", { class: "activity-time" });
+  head.append(mark, text, clock, el("span", { class: "chevron" }, "›"));
   const list = el("div", { class: "steps" });
   root.append(head, list);
   head.addEventListener("click", () => head.setAttribute("aria-expanded", String(root.classList.toggle("open"))));
   const rows = new Map();
   const started = performance.now();
+  const elapsed = () => Math.max(1, Math.round((performance.now() - started) / 1000));
+  // A run takes from a few seconds to a minute; the count shows it is alive.
+  const ticking = timed ? setInterval(() => { clock.textContent = `${elapsed()}s`; }, 1000) : 0;
 
   function upsert(step) {
     let row = rows.get(step.id);
@@ -163,7 +185,7 @@ function createActivity(timed = false) {
       list.append(row);
     }
     const [mark, title, summary] = row.firstChild.children;
-    mark.className = step.state === "running" ? "spinner" : "mark";
+    mark.className = step.state === "running" ? "spinner" : step.state === "failed" ? "mark failed" : "mark";
     mark.textContent = step.state === "done" ? "✓" : step.state === "failed" ? "–" : "";
     title.textContent = step.title;
     summary.textContent = step.summary;
@@ -179,16 +201,16 @@ function createActivity(timed = false) {
     },
     finish(steps, failed = false) {
       steps?.forEach(upsert);
-      const seconds = Math.max(1, Math.round((performance.now() - started) / 1000));
+      clearInterval(ticking);
       root.classList.remove("working", "open");
       head.setAttribute("aria-expanded", "false");
-      icon.className = "mark";
-      icon.textContent = failed ? "–" : "✓";
-      const count = rows.size;
-      const did = count ? `${count} step${count === 1 ? "" : "s"}` : "No lookups";
+      mark.className = failed ? "mark failed" : "mark";
+      mark.textContent = failed ? "–" : "✓";
+      const did = rows.size ? count(rows.size, "step") : "No lookups";
+      text.textContent = did;
       // Only a turn watched live has a meaningful duration.
-      text.textContent = timed ? `${did} · ${seconds}s` : did;
-      if (!count) root.querySelector(".chevron")?.remove();
+      clock.textContent = timed ? `· ${elapsed()}s` : "";
+      if (!rows.size) root.querySelector(".chevron")?.remove();
     },
   };
 }
@@ -216,8 +238,14 @@ function closePanel() {
 function showEvidence(focus) {
   openPanel("evidence", "Evidence", (body) => {
     const refs = [...state.references.values()].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
-    if (!refs.length) body.append(el("p", { class: "muted" }, "No evidence yet. Cited sources appear here."));
-    for (const ref of refs) body.append(referenceItem(ref));
+    if (!refs.length) body.append(el("p", { class: "muted" }, "No evidence yet. What an answer cites appears here."));
+    for (const [kind, [, heading]] of Object.entries(KINDS)) {
+      const group = refs.filter((ref) => ref.kind === kind);
+      if (!group.length) continue;
+      body.append(el("h3", { class: "section" }, `${heading} · ${group.length}`));
+      for (const ref of group) body.append(referenceItem(ref));
+    }
+    for (const ref of refs.filter((item) => !KINDS[item.kind])) body.append(referenceItem(ref));
     flash(body, focus);
   });
 }
@@ -378,19 +406,36 @@ function fillTurn(node, turn, index) {
 
   const foot = el("div", { class: "turn-foot" });
   const meta = el("div", { class: "meta-body" });
-  const count = result.references.length;
   const notes = result.limitations.length;
-  if (count || notes) {
-    const label = [count ? `${count} source${count === 1 ? "" : "s"}` : null, notes ? `${notes} note${notes === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
-    const toggle = el("button", { type: "button", class: "ghost", "aria-expanded": "false" }, label);
-    toggle.addEventListener("click", () => toggle.setAttribute("aria-expanded", String(meta.classList.toggle("open"))));
-    foot.append(toggle);
-    for (const ref of result.references) meta.append(referenceItem(ref));
+  if (result.references.length || notes) {
+    // What the answer rests on: each report by its outlet, the papers together.
+    const basis = el("div", { class: "basis" });
+    const open = (label, id, title) => {
+      const chip = el("button", { type: "button", title: title ?? "Show in evidence" }, label);
+      chip.addEventListener("click", () => showEvidence(id));
+      basis.append(chip);
+    };
+    const reports = result.references.filter((ref) => ref.kind === "article" || ref.kind === "feed_summary");
+    const papers = result.references.filter((ref) => ref.kind === "paper");
+    const other = result.references.length - reports.length - papers.length;
+    if (reports.length) {
+      basis.append(el("span", { class: "basis-label" }, "Reports"));
+      for (const ref of reports) open(publisherName(ref), ref.id, ref.title);
+    }
+    if (papers.length) {
+      basis.append(el("span", { class: "basis-label" }, "Research"));
+      open(count(papers.length, "paper"), papers[0].id);
+    }
+    if (other) open(count(other, "other source"));
     if (notes) {
+      const toggle = el("button", { type: "button", "aria-expanded": "false", title: "What limits this answer" }, count(notes, "note"));
+      toggle.addEventListener("click", () => toggle.setAttribute("aria-expanded", String(meta.classList.toggle("open"))));
+      basis.append(el("span", { class: "grow" }), toggle);
       const list = el("ul", { class: "notes" });
       for (const note of result.limitations) list.append(el("li", {}, note));
       meta.append(list);
     }
+    node.append(basis, meta);
   }
   const copy = el("button", { type: "button", class: "ghost" }, "Copy");
   copy.addEventListener("click", async () => {
@@ -416,13 +461,32 @@ function fillTurn(node, turn, index) {
     });
     foot.append(keep);
   }
-  node.append(foot, meta);
+  node.append(foot);
+}
+
+// A question written by the news page lists outlets and links. Shown as the task,
+// the outlets, and what was left out; any other question is shown as typed.
+function questionNode(prompt) {
+  const lines = prompt.split("\n");
+  const reports = lines.map((line) => /^- (.+?): (https?:\/\/\S+)$/.exec(line)).filter(Boolean);
+  const first = lines.findIndex((line) => line.startsWith("- "));
+  if (!reports.length || first !== 1 || reports.length !== lines.filter((line) => line.startsWith("- ")).length) {
+    return el("div", { class: "question" }, prompt);
+  }
+  const node = el("div", { class: "question from-story" });
+  node.append(el("div", {}, lines[0]));
+  const outlets = el("div", { class: "story-outlets" });
+  for (const [, name, url] of reports) outlets.append(el("a", { class: "outlet", href: url, target: "_blank", rel: "noopener noreferrer" }, name));
+  node.append(outlets);
+  const rest = lines.slice(first + reports.length).filter(Boolean);
+  if (rest.length) node.append(el("p", { class: "left-out" }, rest.join(" ")));
+  return node;
 }
 
 function renderTurn(turn) {
   $("empty")?.remove();
   const node = el("article", { class: "turn" });
-  node.append(el("div", { class: "question" }, turn.prompt));
+  node.append(questionNode(turn.prompt));
   const activity = createActivity();
   activity.finish(turn.result.steps);
   if (turn.result.steps.length) node.append(activity.root);
@@ -446,7 +510,7 @@ async function send(prompt) {
   const node = el("article", { class: "turn" });
   const activity = createActivity(true);
   const draft = el("div", { class: "answer streaming" });
-  node.append(el("div", { class: "question" }, prompt), activity.root, draft);
+  node.append(questionNode(prompt), activity.root, draft);
   transcript.append(node);
   scroller.scrollTop = scroller.scrollHeight;
   try {
@@ -550,24 +614,46 @@ async function changeText(method, scope) {
   watchText();
 }
 
-function textRow(data) {
-  const row = el("div", { class: "news-bar news-text" });
-  const state = news.text;
-  const job = state?.job;
-  if (job?.running) {
-    row.append(el("span", { class: "muted small" }, `Reading reports: ${job.done} of ${job.total}${job.failed ? ` · ${job.failed} could not be read` : ""}`));
-    const stop = el("button", { type: "button", class: "ghost" }, "Stop");
-    stop.addEventListener("click", () => changeText("DELETE", state.scope));
-    row.append(stop);
-    return row;
-  }
-  row.append(el("span", { class: "muted small" }, `Full text kept for ${data.with_text} of ${data.reports} reports`));
-  if (!state) {
-    const open = el("button", { type: "button", class: "ghost" }, "Fetch full text…");
+// The status under the toolbar: what is kept, and the way into a bulk fetch.
+function statusLine(data) {
+  const line = el("div", { class: "news-status" });
+  const read = news.loading ? "Reading the feeds…" : `Feeds read ${formatWhen(data.fetched_at)}`;
+  const parts = [count(data.outlets.length, "outlet"), read];
+  if (data.kept) parts.push(`full text kept for ${data.with_text} of ${count(data.reports, "report")}`);
+  line.append(el("span", {}, parts.join(" · ")));
+  if (data.kept && !news.text) {
+    const open = el("button", { type: "button", class: "link" }, "Fetch full text…");
+    open.title = "Read the reports themselves, to mark linked studies and repeated text";
     open.addEventListener("click", () => planText("several"));
-    row.append(open);
-    return row;
+    line.append(el("span", {}, "·"), open);
   }
+  return line;
+}
+
+// The bulk fetch: what it would request, its progress, and how the last one went.
+function fetchPanel() {
+  const state = news.text;
+  const job = state.job;
+  const panel = el("div", { class: "fetch" });
+  const head = el("div", { class: "fetch-head" });
+  head.append(el("strong", {}, job?.running ? "Reading reports" : "Fetch full text"));
+  panel.append(head);
+  if (job?.running) {
+    const stop = el("button", { type: "button" }, "Stop");
+    stop.addEventListener("click", () => changeText("DELETE", state.scope));
+    head.append(stop);
+    const bar = el("div", { class: "progress", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(job.total), "aria-valuenow": String(job.done) });
+    const fill = el("span");
+    fill.style.width = `${job.total ? Math.round((job.done / job.total) * 100) : 0}%`;
+    bar.append(fill);
+    panel.append(bar, el("p", { class: "muted" }, `${job.done} of ${job.total} read${job.failed ? ` · ${job.failed} could not be read` : ""}`));
+    return panel;
+  }
+  const close = el("button", { type: "button", class: "ghost", "aria-label": "Close" });
+  close.append(icon("close"));
+  close.addEventListener("click", () => { news.text = null; renderNews(); });
+  head.append(close);
+  const row = el("div", { class: "fetch-row" });
   const scope = el("select", { "aria-label": "Which reports to fetch" });
   for (const [value, label] of [["several", "Stories in several outlets"], ["all", "All stories"]]) {
     const option = el("option", { value }, label);
@@ -575,17 +661,18 @@ function textRow(data) {
     scope.append(option);
   }
   scope.addEventListener("change", () => planText(scope.value));
-  row.append(scope);
-  const count = state.plan.reports;
-  row.append(el("span", { class: "small" }, count ? `${count} report${count === 1 ? "" : "s"} from ${state.plan.outlets} outlet${state.plan.outlets === 1 ? "" : "s"}, one request each` : "Nothing left to fetch"));
-  const start = el("button", { type: "button", class: "primary" }, "Fetch");
-  start.disabled = !count;
+  const planned = state.plan.reports;
+  const start = el("button", { type: "button", class: "primary with-icon" });
+  start.append(icon("download"), planned ? `Fetch ${count(planned, "report")}` : "Fetch");
+  start.disabled = !planned;
   start.addEventListener("click", () => changeText("POST", state.scope));
-  const cancel = el("button", { type: "button", class: "ghost" }, "Close");
-  cancel.addEventListener("click", () => { news.text = null; renderNews(); });
-  row.append(start, cancel);
-  if (job && !job.running) row.append(el("span", { class: "muted small" }, `Last fetch ${job.stopped ? "was stopped after reading" : "read"} ${job.done - job.failed} of ${job.total}${job.problems.length ? `; ${job.problems.join(" ")}` : ""}`));
-  return row;
+  row.append(scope, el("span", { class: "grow" }), start);
+  panel.append(row);
+  panel.append(el("p", { class: "muted" }, planned
+    ? `One request for each report, from ${count(state.plan.outlets, "outlet")}, a second apart for each outlet. Nothing is requested until you press Fetch.`
+    : "Every readable report in this period is already kept."));
+  if (job) panel.append(el("p", { class: "muted" }, `Last fetch ${job.stopped ? "was stopped after reading" : "read"} ${job.done - job.failed} of ${job.total}.${job.problems.length ? ` ${job.problems.join(" ")}` : ""}`));
+  return panel;
 }
 
 // One readable report per outlet. Only outlet names from the catalog and links go
@@ -648,42 +735,44 @@ function storyCard(story) {
   const card = el("article", { class: "story" });
   const reports = storyReports(story);
   const several = story.outlets > 1;
-  const when = formatWhen(story.published_at);
-  card.append(el("h3", {}, story.title));
+  const top = el("div", { class: "story-top" });
+  if (several) top.append(el("span", { class: "pill accent" }, count(story.outlets, "outlet")));
+  top.append(el("span", {}, formatWhen(story.published_at)));
+  // From the kept text, with no model: studies the reports' pages link.
+  const studies = [...new Set(story.headlines.flatMap((item) => item.studies || []))].slice(0, 3);
+  if (studies.length) top.append(el("span", { class: "pill good" }, "Links a study"));
+  card.append(top, el("h3", {}, story.title));
   const lead = story.headlines[0];
   if (lead.summary && lead.summary !== story.title) card.append(el("p", { class: "story-summary" }, lead.summary));
   const outlets = el("div", { class: "story-outlets" });
-  outlets.append(el("span", { class: "muted" }, several ? `${story.outlets} outlets · ${when}` : when));
   // One link per outlet: its report closest to the others.
   const linked = new Set();
   for (const item of story.headlines) {
     const url = safeUrl(item.url);
     if (!url || linked.has(item.source_id)) continue;
     linked.add(item.source_id);
-    outlets.append(el("a", { class: "outlet", href: url, target: "_blank", rel: "noopener noreferrer", title: item.title }, item.source));
+    const off = !item.readable || item.thin || item.same_text_as;
+    const why = !item.readable ? "Only its feed summary can be read" : item.thin ? "A video or a short item" : item.same_text_as ? `Carries ${item.same_text_as}'s text` : "";
+    outlets.append(el("a", { class: off ? "outlet off" : "outlet", href: url, target: "_blank", rel: "noopener noreferrer", title: why ? `${item.title} — ${why}` : item.title }, item.source));
   }
   card.append(outlets);
-  // From the kept text, with no model: studies the reports' pages link, and
-  // outlets carrying one text.
-  const studies = [...new Set(story.headlines.flatMap((item) => item.studies || []))].slice(0, 3);
   const copies = storyCopies(story);
   if (studies.length || copies.length) {
     const facts = el("div", { class: "story-facts" });
-    if (studies.length) {
-      facts.append(el("span", { class: "badge" }, "Links a study"));
-      for (const name of studies) facts.append(el("a", { href: studyUrl(name), target: "_blank", rel: "noopener noreferrer" }, name));
-    }
-    for (const [name, other] of copies) facts.append(el("span", { class: "muted" }, `${name} carries ${other}'s text`));
+    for (const name of studies) facts.append(el("a", { href: studyUrl(name), target: "_blank", rel: "noopener noreferrer" }, name));
+    for (const [name, other] of copies) facts.append(el("span", {}, `${name} carries ${other}'s text`));
     card.append(facts);
   }
+  const foot = el("div", { class: "story-foot" });
   if (reports.length) {
-    const label = reports.length > 1 ? "Compare coverage and research" : "Check against research";
-    const open = el("button", { type: "button", class: "story-open" }, label);
+    const open = el("button", { type: "button", class: "story-open with-icon" });
+    open.append(reports.length > 1 ? `Compare ${reports.length} outlets and the research` : "Check against the research", icon("arrow"));
     open.addEventListener("click", () => openStory(story));
-    card.append(open);
+    foot.append(open);
   } else {
-    card.append(el("p", { class: "muted small" }, "Only feed summaries are available for this story; open a link to read it."));
+    foot.append(el("span", { class: "muted" }, "Only feed summaries are available for this story; open a link to read it."));
   }
+  card.append(foot);
   return card;
 }
 
@@ -694,33 +783,45 @@ function renderNews() {
   const data = news.data;
   if (data?.kept && !data.refreshed_at && !news.loading) {
     // Feeds are read only when asked: nothing has been read into the store yet.
-    root.append(el("p", { class: "muted" }, news.error || `No news has been read yet. Refresh reads the science feeds of ${data.outlets.length} outlets and keeps what they list.`));
-    const first = el("button", { type: "button", class: "primary" }, "Refresh");
+    const callout = el("div", { class: "callout" });
+    callout.append(el("p", {}, news.error || `No news has been read yet. Refresh reads the science feeds of ${count(data.outlets.length, "outlet")} and keeps what they list on this computer.`));
+    const first = el("button", { type: "button", class: "primary with-icon" });
+    first.append(icon("refresh"), "Refresh");
     first.addEventListener("click", () => loadNews(true));
-    root.append(first);
+    callout.append(first);
+    root.append(callout);
     return;
   }
   if (!data) {
-    root.append(el("p", { class: "muted" }, news.error || "Reading the news feeds…"));
     if (news.error) {
-      const retry = el("button", { type: "button", class: "ghost" }, "Try again");
+      const callout = el("div", { class: "callout" });
+      const retry = el("button", { type: "button" }, "Try again");
       retry.addEventListener("click", () => loadNews(true));
-      root.append(retry);
+      callout.append(el("p", {}, news.error), retry);
+      root.append(callout);
+      return;
     }
+    const list = el("div", { class: "stories", "aria-busy": "true", "aria-label": "Reading the news" });
+    for (let n = 0; n < 4; n += 1) {
+      const card = el("div", { class: "story skeleton" });
+      card.append(el("i"), el("i"), el("i"), el("i"));
+      list.append(card);
+    }
+    root.append(list);
     return;
   }
   const shared = data.stories.filter((story) => story.outlets > 1);
   const latest = [...data.stories].sort((a, b) => b.published_at.localeCompare(a.published_at));
   const view = news.view || (shared.length ? "shared" : "latest");
   const bar = el("div", { class: "news-bar" });
-  for (const [key, label] of [["shared", `In several outlets (${shared.length})`], ["latest", "Latest"]]) {
-    const tab = el("button", { type: "button", class: "ghost news-tab", "aria-pressed": String(view === key) }, label);
+  const tabs = el("div", { class: "segmented" });
+  for (const [key, label, size] of [["shared", "In several outlets", shared.length], ["latest", "Latest", latest.length]]) {
+    const tab = el("button", { type: "button", class: "news-tab", "aria-pressed": String(view === key) }, label);
+    tab.append(el("span", { class: "count" }, String(size)));
     tab.addEventListener("click", () => { news.view = key; renderNews(); });
-    bar.append(tab);
+    tabs.append(tab);
   }
-  bar.append(el("span", { class: "grow" }));
-  const status = news.loading ? "Reading…" : data.kept ? `${data.outlets.length} outlets · feeds read ${formatWhen(data.fetched_at)}` : `${data.outlets.length} outlets · last ${data.days} days · read ${formatWhen(data.fetched_at)}`;
-  bar.append(el("span", { class: "muted small" }, status));
+  bar.append(tabs, el("span", { class: "grow" }));
   if (data.kept) {
     // Kept reports outlast their feeds, so a longer period can be shown.
     const period = el("select", { "aria-label": "Period shown" });
@@ -732,15 +833,18 @@ function renderNews() {
     period.addEventListener("change", () => { news.days = Number(period.value); news.text = null; loadNews(); });
     bar.append(period);
   }
-  const refresh = el("button", { type: "button", class: "ghost", title: "Read the outlets' feeds again" }, "Refresh");
+  const refresh = el("button", { type: "button", class: "with-icon", title: "Read the outlets' feeds again" });
+  refresh.append(icon("refresh"), "Refresh");
   refresh.disabled = news.loading;
   refresh.addEventListener("click", () => loadNews(true));
   bar.append(refresh);
-  root.append(bar);
-  if (data.kept) root.append(textRow(data));
+  root.append(bar, statusLine(data));
+  if (data.kept && news.text) root.append(fetchPanel());
   const stories = (view === "shared" ? shared : latest).slice(0, 40);
-  if (!stories.length) root.append(el("p", { class: "muted" }, "No story is carried by more than one outlet right now; see Latest."));
-  for (const story of stories) root.append(storyCard(story));
+  if (!stories.length) root.append(el("p", { class: "muted" }, view === "shared" ? "No story is carried by more than one outlet in this period; see Latest." : "No reports in this period. Refresh, or choose a longer period."));
+  const list = el("div", { class: "stories" });
+  for (const story of stories) list.append(storyCard(story));
+  root.append(list);
   if (news.error) root.append(el("p", { class: "muted small" }, news.error));
   if (data.problems.length) root.append(el("p", { class: "muted small" }, `Could not read: ${data.problems.join(" ")}`));
 }
@@ -769,13 +873,15 @@ function showConversation(data) {
   closePanel();
   $("title").textContent = data.title || "New chat";
   $("model").textContent = data.model || "no model selected";
+  $("model").classList.toggle("unset", !data.model);
   transcript.replaceChildren();
   // Known before the turns are drawn, so each can tell whether it was kept.
   state.artifacts = data.artifacts;
   if (data.turns.length) data.turns.forEach(renderTurn);
   else { transcript.append($("empty-state").content.cloneNode(true)); showNews(); }
   setArtifacts(data.artifacts);
-  scroller.scrollTop = scroller.scrollHeight;
+  // A conversation opens at its latest answer; the news opens at its top.
+  scroller.scrollTop = data.turns.length ? scroller.scrollHeight : 0;
   markCurrent();
   $("prompt").focus();
 }
@@ -788,14 +894,20 @@ async function openConversation(body) {
   } catch (error) { toast(error.message); }
 }
 
+// The list is newest first; its headings say roughly when.
+function dayGroup(value) {
+  const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(value).setHours(0, 0, 0, 0)) / 86400000);
+  return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "This week" : "Earlier";
+}
+
 function markCurrent() {
-  for (const row of $("conversations").children) row.classList.toggle("current", row.dataset.id === state.session);
+  for (const row of $("conversations").querySelectorAll(".conversation")) row.classList.toggle("current", row.dataset.id === state.session);
 }
 
 function conversationRow(item) {
   const row = el("div", { class: "conversation", "data-id": item.id });
   const open = el("button", { type: "button", class: "conversation-open" });
-  const detail = [formatWhen(item.updated_at), item.artifacts ? `${item.artifacts} artifact${item.artifacts === 1 ? "" : "s"}` : null];
+  const detail = [formatWhen(item.updated_at), item.turns > 1 ? count(item.turns, "turn") : null, item.artifacts ? `${item.artifacts} artifact${item.artifacts === 1 ? "" : "s"}` : null];
   open.append(el("span", { class: "conversation-title" }, item.title || "Untitled"), el("span", { class: "conversation-meta" }, detail.filter(Boolean).join(" · ")));
   open.addEventListener("click", () => openConversation({ conversation: item.id }));
   const rename = el("button", { type: "button", class: "ghost row-tool", "aria-label": "Rename" }, "Rename");
@@ -847,7 +959,15 @@ async function refreshConversations() {
   if (!state.saving) return;
   try {
     const data = await (await api("/api/conversations")).json();
-    $("conversations").replaceChildren(...data.conversations.map(conversationRow));
+    const rows = [];
+    let group = "";
+    for (const item of data.conversations) {
+      const name = dayGroup(item.updated_at);
+      if (name !== group) rows.push(el("div", { class: "side-group" }, name));
+      group = name;
+      rows.push(conversationRow(item));
+    }
+    $("conversations").replaceChildren(...rows);
     $("side-note").hidden = data.conversations.length > 0;
     $("side-note").textContent = "Saved chats appear here.";
     markCurrent();
@@ -916,6 +1036,23 @@ $("btn-artifacts").addEventListener("click", () => showArtifact(state.shown));
 $("panel-close").addEventListener("click", closePanel);
 $("btn-new").addEventListener("click", () => openConversation({}));
 $("btn-side").addEventListener("click", () => document.body.classList.toggle("side-open"));
+
+// Theme: the system's unless one is chosen here; the choice stays in this browser.
+const THEMES = ["system", "light", "dark"];
+function applyTheme(theme) {
+  if (theme === "system") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", theme);
+  $("btn-theme").textContent = `Theme: ${theme}`;
+}
+function savedTheme() {
+  try { const theme = localStorage.getItem("theme"); return THEMES.includes(theme) ? theme : "system"; } catch { return "system"; }
+}
+applyTheme(savedTheme());
+$("btn-theme").addEventListener("click", () => {
+  const next = THEMES[(THEMES.indexOf(savedTheme()) + 1) % THEMES.length];
+  try { localStorage.setItem("theme", next); } catch { /* the choice lasts until reload */ }
+  applyTheme(next);
+});
 
 // The launch link carries the token in its fragment, which is never sent to a server.
 const fromLink = location.hash.slice(1);
