@@ -32,6 +32,7 @@ from sourcesift.models import (
     SessionEvent,
 )
 from sourcesift.news import News
+from sourcesift.newsstore import NewsStore
 from sourcesift.retrieval.http import PageCache
 from sourcesift.sources import Source, SourceRegistry
 
@@ -57,11 +58,13 @@ class Session:
         save: bool = False,
         resume: bool | str = False,
         news: Callable[[], Awaitable[News]] | None = None,
+        kept: NewsStore | None = None,
     ) -> None:
         self.settings = settings
         # The catalog is fixed; ``registry`` is the part enabled for this conversation.
         self._catalog = registry
         self._news = news
+        self._kept = kept
         self.registry = registry
         self._store = (
             SessionStore(settings.sessions.directory) if save or resume else None
@@ -352,6 +355,7 @@ class Session:
                 on_event=on_event,
                 cache=self._cache,
                 news=self._news,
+                kept=self._kept,
             )
             self._state = candidate
             self._turns.append((parsed.prompt, result))

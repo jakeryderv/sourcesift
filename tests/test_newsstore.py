@@ -4,6 +4,7 @@ import asyncio
 import os
 import stat
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from starlette.testclient import TestClient
@@ -198,6 +199,7 @@ async def test_bulk_fetch_reads_planned_reports_once_and_marks_what_text_shows(
         "done": 0,
         "failed": 0,
         "running": True,
+        "stopped": False,
         "problems": [],
     }
     assert desk._task is not None
@@ -243,7 +245,7 @@ async def test_bulk_fetch_reads_planned_reports_once_and_marks_what_text_shows(
     with pytest.raises(asyncio.CancelledError):
         assert desk._task is not None
         await desk._task
-    assert slow.running is False and slow.done < slow.total
+    assert slow.running is False and slow.stopped and slow.done < slow.total
 
 
 def test_the_api_plans_starts_and_reports_a_fetch(feeds, monkeypatch, tmp_path):
@@ -288,8 +290,91 @@ def test_the_api_plans_starts_and_reports_a_fetch(feeds, monkeypatch, tmp_path):
             "done": 2,
             "failed": 2,
             "running": False,
+            "stopped": False,
             "problems": [],
         }
         assert job["plan"]["reports"] == 0
         assert client.delete("/api/news/text", headers=auth).status_code == 200
     assert (tmp_path / "news.db").is_file()
+
+
+@pytest.mark.asyncio
+async def test_a_run_reads_kept_text_without_a_request_and_keeps_what_it_reads():
+    from unittest.mock import AsyncMock
+
+    from sourcesift.retrieval.research import Research
+
+    store = NewsStore()
+    read_at = NOW - timedelta(hours=5)
+    kept = "https://one.example/kept"
+    fresh = "https://one.example/fresh"
+    store.add(
+        [
+            StoredReport(
+                url,
+                "one",
+                "One",
+                title,
+                "",
+                NOW - timedelta(hours=9),
+                "f",
+                None,
+                (),
+                "",
+            )
+            for url, title in ((kept, "Kept report"), (fresh, "Fresh report"))
+        ],
+        NOW,
+    )
+    store.keep_text(
+        kept, "The kept text of the report. " * 20, ["10.1038/s41586-026-1"], read_at
+    )
+    fetcher = AsyncMock()
+    fetcher.get.return_value = Page(
+        fresh, fresh, article("A report read just now. " * 20).encode(), "text/html"
+    )
+    prompt = f"Read {kept} and {fresh}"
+    research = Research(
+        Settings(), SourceRegistry(OUTLETS), fetcher, prompt, kept=store
+    )
+    reply = await research.research([], [kept, fresh], [])
+    found: Any = reply["evidence"]
+    by_url = {item["url"]: item for item in found}
+    # The kept report cost no request, and says when it was actually read.
+    assert [call.args[0] for call in fetcher.get.call_args_list] == [fresh]
+    assert by_url[kept]["text"].startswith("The kept text")
+    assert by_url[kept]["retrieved_at"].startswith(read_at.isoformat()[:19])
+    assert by_url[kept]["source_id"] == "one" and by_url[kept]["limitations"] == []
+    assert research.linked[kept] == ["10.1038/s41586-026-1"]
+    # The other was requested, takes its date from the feed, and is now kept.
+    assert by_url[fresh]["limitations"] == []
+    again = store.report(fresh)
+    assert again is not None and again.text and again.text.startswith("A report read")
+    assert store.report("https://one.example/unknown") is None
+
+
+@pytest.mark.asyncio
+async def test_a_video_page_or_stub_is_marked_thin_and_failures_are_retried_later():
+    store = NewsStore()
+    desk = NewsDesk(Settings(), SourceRegistry(OUTLETS), store)
+    now = datetime.now(UTC)
+    urls = [f"https://one.example/{name}" for name in ("video", "full", "failed")]
+    store.add(
+        [
+            StoredReport(url, "one", "One", f"Report {n}", "", now, "f", None, (), "")
+            for n, url in enumerate(urls)
+        ],
+        now,
+    )
+    store.keep_text(urls[0], "Watch: the crater.", [], now)
+    store.keep_text(urls[1], "A full report. " * 60, [], now)
+    store.keep_problem(urls[2], "HTTP 403; content unavailable.", now)
+    news = await desk.news()
+    thin = {item.url: item.thin for story in news.stories for item in story.headlines}
+    assert thin == {urls[0]: True, urls[1]: False, urls[2]: False}
+    # A failed read is left alone for a while, then planned again.
+    assert desk.plan("all") == []
+    store.keep_problem(
+        urls[2], "HTTP 403; content unavailable.", now - timedelta(hours=7)
+    )
+    assert [item.url for item in desk.plan("all")] == [urls[2]]

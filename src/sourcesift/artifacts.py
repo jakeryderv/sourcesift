@@ -21,6 +21,37 @@ from sourcesift.errors import InputError
 from sourcesift.models import Artifact, Reference, Result
 
 CITATION = re.compile(r"\[S(\d+)\]")
+# Several IDs in one pair of brackets: "[S1, S3]", "[S1; S2 and S4]", "[S1-S3]".
+_GROUP = re.compile(
+    r"\[S\d+(?:\s*(?:,|;|&|and|-|\u2013|\u2014|to)\s*S\d+)+\]", re.IGNORECASE
+)
+_RANGE = re.compile(r"S(\d+)\s*(?:-|\u2013|\u2014|to)\s*S(\d+)", re.IGNORECASE)
+
+
+def separate_citations(text: str) -> str:
+    """Rewrite grouped citations as single ones: ``[S1, S3]`` to ``[S1][S3]``.
+
+    A range names every ID in it, up to twenty; a longer or backward one is left
+    as written, so it is not taken for citations it may not mean.
+    """
+
+    def single(match: re.Match[str]) -> str:
+        body = match[0]
+
+        def spread(found: re.Match[str]) -> str:
+            first, last = int(found[1]), int(found[2])
+            if not 0 < last - first < 20:
+                return found[0]
+            return " ".join(f"S{number}" for number in range(first, last + 1))
+
+        body = _RANGE.sub(spread, body)
+        if _RANGE.search(body):
+            return match[0]
+        return "".join(f"[S{number}]" for number in re.findall(r"S(\d+)", body))
+
+    return _GROUP.sub(single, text)
+
+
 _IMAGE = re.compile(r"!\[[^\]\n]*\]\(([^)\n]*)\)")
 _CITED_RUN = re.compile(r"\[S\d+\](?:[ \t]*,?[ \t]*\[S\d+\])*")
 # Quarto and Pandoc syntax that runs code, reads files, or passes raw markup through.

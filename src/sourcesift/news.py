@@ -37,6 +37,10 @@ MAX_FETCH = 300
 _PAUSE = 1.0
 # Two reports carry the same text when this share of their phrases match.
 _SAME_TEXT = 0.5
+# Kept text shorter than this is a video page or a stub, not a report to compare.
+_THIN = 600
+# A report that could not be read is tried again by a bulk fetch after this long.
+_RETRY = timedelta(hours=6)
 _PER_FEED = 25
 _PARALLEL = 6
 # Two headlines are one story when their wording is at least this similar (0 to 1).
@@ -185,6 +189,7 @@ class Headline(Contract):
     # From the news store: whether the report's text is kept, the DOIs and
     # arXiv numbers its page links, and the outlet whose text it repeats.
     stored: bool = False
+    thin: bool = False
     studies: tuple[str, ...] = ()
     same_text_as: str = ""
 
@@ -227,6 +232,7 @@ class FetchJob:
     done: int = 0
     failed: int = 0
     running: bool = True
+    stopped: bool = False
     problems: list[str] = field(default_factory=list)
 
     def view(self) -> dict[str, object]:
@@ -236,6 +242,7 @@ class FetchJob:
             "done": self.done,
             "failed": self.failed,
             "running": self.running,
+            "stopped": self.stopped,
             "problems": self.problems[:5],
         }
 
@@ -463,6 +470,7 @@ class NewsDesk:
                     readable="article" in source.capabilities,
                     feed=item.feed,
                     stored=item.text is not None,
+                    thin=item.text is not None and len(item.text) < _THIN,
                     studies=item.studies,
                 )
             )
@@ -510,7 +518,12 @@ class NewsDesk:
                 datetime.now(UTC) - timedelta(days=self._days(days)),
                 datetime.now(UTC),
             )
-            if item.text is not None or item.problem
+            if item.text is not None
+            or (
+                item.problem
+                and item.fetched_at is not None
+                and datetime.now(UTC) - item.fetched_at < _RETRY
+            )
         }
         headlines, _ = self._stored_headlines(self._days(days))
         wanted = [
@@ -535,7 +548,8 @@ class NewsDesk:
         return job
 
     def stop_fetch(self) -> None:
-        if self._task is not None:
+        if self._task is not None and self.job is not None and self.job.running:
+            self.job.stopped = True
             self._task.cancel()
 
     async def _fetch(self, job: FetchJob, wanted: list[Headline]) -> None:
