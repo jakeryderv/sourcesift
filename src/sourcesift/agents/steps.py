@@ -68,6 +68,11 @@ def describe_call(
         for key in ("query", "kind", "order", "since_year"):
             if arguments.get(key):
                 lines.append(f"{key}: {_short(arguments[key], 80)}")
+    elif tool == "find_research":
+        title = "Finding the research behind a report"
+        queries = arguments.get("queries")
+        for query in queries if isinstance(queries, list) else []:
+            lines.append(f"query: {_short(query, 80)}")
     elif tool == "science_news":
         title = "Scanning science news"
         if arguments.get("topic"):
@@ -125,6 +130,15 @@ def describe_result(
             seen.add(full)
         fresh += 1
         lines.append(line)
+    papers = content.get("papers")
+    for paper in papers if isinstance(papers, list) else []:
+        if isinstance(paper, dict):
+            lines.append(
+                f"{_short(paper.get('role'), 12)}: [{paper.get('evidence_id')}] "
+                f"{_short(paper.get('title', ''), 100)}"
+            )
+    if isinstance(content.get("candidates_considered"), int):
+        lines.append(f"Candidates considered: {content['candidates_considered']}")
     notes = content.get("limitations")
     for note in notes if isinstance(notes, list) else []:
         if str(note) not in seen:

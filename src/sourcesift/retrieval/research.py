@@ -1,5 +1,6 @@
 """Per-run retrieval state: source constraints, evidence, freshness, and budgets."""
 
+import asyncio
 import hashlib
 import re
 from collections.abc import Awaitable, Callable
@@ -16,7 +17,15 @@ from sourcesift.artifacts import (
     citations_in,
 )
 from sourcesift.core.config import Settings
-from sourcesift.literature import LiteratureParams, search_papers
+from sourcesift.literature import (
+    LiteratureParams,
+    Paper,
+    candidates,
+    identifiers,
+    lookup,
+    search_papers,
+)
+from sourcesift.matching import MAX_UNCHECKED, Matcher, MatchError, choose
 from sourcesift.models import Artifact, Evidence, Reference, ResearchWindow
 from sourcesift.news import News, story_words
 from sourcesift.retrieval.http import Fetcher, Page, PageCache
@@ -68,6 +77,12 @@ def _trim_url(value: str) -> str:
     return value
 
 
+# How many of the closest papers, and of the closest reviews beyond them, are
+# put to the decision model.
+JUDGED = 20
+JUDGED_REVIEWS = 4
+
+
 class Research:
     """Bounded shared tool implementation, independent of the model framework."""
 
@@ -84,11 +99,16 @@ class Research:
         cache: PageCache | None = None,
         artifacts: dict[str, Artifact] | None = None,
         news: Callable[[], Awaitable[News]] | None = None,
+        matcher: Matcher | None = None,
     ) -> None:
         self.settings = settings
         self.registry = registry
         # Reads the application's grouped science news; None when there is none.
         self.news = news
+        # Ranks and judges papers against a report; None leaves only the search.
+        self.matcher = matcher
+        # Article URL -> DOIs and arXiv numbers its page links, read this run.
+        self.linked: dict[str, list[str]] = {}
         # Artifact ID -> artifact, including earlier turns'; ``written`` is this run's.
         self.artifacts = dict(artifacts or {})
         self.written: list[str] = []
@@ -309,6 +329,169 @@ class Research:
                 limitations=paper.limitations,
             )
         return self._reply()
+
+    async def find_research(
+        self, queries: list[str], report_id: str = "", claim: str = ""
+    ) -> dict[str, object]:
+        """Find the research behind a news report, already checked for relevance.
+
+        Use this once to set a report beside the research. report_id is the
+        evidence ID of the report, read in full with read_article or research
+        first; for several outlets' reports of one story give the fullest.
+        queries are two or three searches in a researcher's terms: one for the
+        report's specific finding, one for its broader subject. With no report,
+        give the claim in a sentence instead. The application looks up any
+        study the report links, gathers many candidate papers, and keeps only
+        those a separate check judged relevant. The reply's "papers" gives each
+        kept paper's role: "study" is the study the report describes, "related"
+        bears on its claims, "review" gives the field's background, and
+        "unchecked" was ranked by similarity but not checked. "study_found"
+        false means the study was not in any index searched: say so. Papers
+        are read by abstract only.
+        """
+        self.attempted = True
+        if self.window is None:
+            self.window = make_window("recent", self.settings, self.now)
+            self.only = ()
+        source = self.registry.resolve("literature")
+        if source is None:
+            self.note("The research literature is switched off for this conversation.")
+            return self._reply()
+        key = report_id.strip().strip("[]")
+        report = next((e for e in self.all_evidence.values() if e.id == key), None)
+        if key and report is None:
+            return self._reply() | {"error": f"There is no evidence {key}."}
+        if report is not None and report.kind == "feed_summary":
+            return self._reply() | {
+                "error": f"{key} is only a feed summary; read the report first."
+            }
+        wanted = [
+            " ".join(query.split())[:200]
+            for query in queries
+            if isinstance(query, str) and len(query.strip()) >= 3
+        ][:4]
+        about = (
+            f"{report.title}\n\n{report.text}" if report else " ".join(claim.split())
+        )
+        if not wanted or len(about) < 20:
+            return self._reply() | {
+                "error": "Give one to four queries, and a report_id or a claim."
+            }
+        if source.id not in self.searched:
+            self.searched.append(source.id)
+        secret = self.settings.literature.openalex_api_key
+        openalex_key = secret.get_secret_value() if secret else None
+
+        async def get(url: str) -> Page:
+            return await self.fetcher.get(url, robots=False)
+
+        named = (
+            list(
+                dict.fromkeys(
+                    [*self.linked.get(report.url, []), *identifiers(report.text)]
+                )
+            )[:4]
+            if report
+            else []
+        )
+
+        async def look_up(name: str) -> Paper | None:
+            try:
+                return await lookup(name, get, openalex_key)
+            except RetrievalError:
+                return None
+
+        # The linked studies and the pool are independent, so asked together.
+        gathering = asyncio.create_task(candidates(wanted, get, openalex_key))
+        looked_up = await asyncio.gather(*(look_up(name) for name in named))
+        pool, problems = await gathering
+        linked = [paper for paper in looked_up if paper is not None]
+        for problem in problems:
+            self.note(f"{source.name}: {problem}")
+        marks = {paper.url.casefold() for paper in linked}
+        pool = [paper for paper in pool if paper.url.casefold() not in marks]
+        roles = await self._match(about, linked, pool)
+        listed = []
+        for paper, role in roles:
+            item = ParsedItem(
+                paper.title, paper.url, paper.text, paper.author, paper.published_at
+            )
+            if self._add(
+                item,
+                paper.page,
+                source.id,
+                "paper",
+                publisher=paper.publisher,
+                limitations=paper.limitations,
+            ):
+                listed.append(
+                    {
+                        "evidence_id": self.evidence[paper.url].id,
+                        "role": role,
+                        "title": paper.title,
+                    }
+                )
+        found = any(entry["role"] == "study" for entry in listed)
+        if named and not found:
+            self.note(
+                f"The report links {', '.join(named)}, which "
+                + (
+                    "was not confirmed as the study it describes."
+                    if linked
+                    else "no index searched holds."
+                )
+            )
+        if not listed:
+            self.note(f"{source.name}: no paper was judged relevant to the report.")
+        return self._reply() | {
+            "papers": listed,
+            "study_found": found,
+            "candidates_considered": len(pool) + len(linked),
+        }
+
+    async def _match(
+        self, about: str, linked: list[Paper], pool: list[Paper]
+    ) -> list[tuple[Paper, str]]:
+        """The papers to keep and each one's role, by ranking then deciding."""
+        ranked = pool
+        if self.matcher is not None and pool:
+            try:
+                scores = await self.matcher.similarity(
+                    about, [f"{paper.title}\n{paper.text}" for paper in pool]
+                )
+                order = sorted(range(len(pool)), key=lambda n: scores[n], reverse=True)
+                ranked = [pool[n] for n in order]
+            except MatchError:
+                self.note(
+                    "Papers could not be ranked by similarity; search order was used."
+                )
+        # The closest papers, and the closest reviews even when studies crowd
+        # them out, since background is judged by a looser question.
+        short = ranked[:JUDGED]
+        short += [paper for paper in ranked[JUDGED:] if paper.review][:JUDGED_REVIEWS]
+        considered = [*linked, *short]
+        if self.matcher is not None and considered:
+            try:
+                decisions = await self.matcher.decide(
+                    about, [f"{paper.title}\n{paper.text}" for paper in considered]
+                )
+            except MatchError:
+                decisions = []
+            if any(decision is not None for decision in decisions):
+                kept = choose(
+                    decisions,
+                    [paper.review for paper in considered],
+                    [n < len(linked) for n in range(len(considered))],
+                )
+                order = {"study": 0, "related": 1, "review": 2}
+                return sorted(
+                    ((considered[n], role) for n, role in kept.items()),
+                    key=lambda pair: order[pair[1]],
+                )
+        self.note(
+            "The papers' relevance was not checked; they are the closest matches only."
+        )
+        return [(paper, "unchecked") for paper in considered[:MAX_UNCHECKED]]
 
     async def science_news(self, topic: str = "") -> dict[str, object]:
         """List recent science, health, and technology stories across outlets.
@@ -555,6 +738,7 @@ class Research:
         self._read.add(url)
         page = await self.fetcher.get(url)
         item = parse_article(page, self.settings.limits.max_item_chars)
+        self.linked[item.url] = identifiers(page.body)
         previous = self.all_evidence.get(url)
         if previous:
             # Explicit article dates take precedence; feed dates fill missing fields.

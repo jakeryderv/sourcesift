@@ -121,6 +121,27 @@ or aliases are rejected. Omit `feeds` to discover declared RSS/Atom links on the
 website. `disabled` applies before selection; it is not a prompt keyword filter.
 See [research](research.md) for exact window and date rules.
 
+## Research literature
+
+```toml
+[literature]
+embedding_model = "openai/text-embedding-3-small" # ranks candidate papers
+decision_model = "typesafe/jev-1.14"              # decides which to keep
+```
+
+These are OpenRouter models used with `OPENROUTER_API_KEY` when the
+[research behind a report](research.md#the-research-behind-a-report) is looked
+up. Set either to `""` to switch that stage off: without an embedding model the
+candidates keep their search order, and without a decision model the closest
+papers are returned unchecked. If your OpenRouter privacy settings block a
+model, choose another that they allow.
+
+Set `OPENALEX_API_KEY` in the environment to use a free
+[OpenAlex](https://openalex.org/settings/api) key. It is optional: without one,
+OpenAlex allows about 100 searches a day shared by everyone at your network
+address, and a report uses about five. The key is not accepted in TOML and is
+never saved or shown.
+
 ## Research budgets
 
 All are `[limits]` settings. Existing input limits above remain unchanged.
@@ -136,13 +157,14 @@ All are `[limits]` settings. Existing input limits above remain unchanged.
 | `max_items_per_source` | 10 | Accepted entries per source, most recent dated first |
 | `max_articles` | 6 | Article attempts, including failures |
 | `max_artifact_chars` | 40000 | Length of one [artifact](research.md#artifacts) |
-| `max_http_requests` | 24 | Requests including robots and redirects |
+| `max_http_requests` | 40 | Requests including robots and redirects |
 | `http_timeout_seconds` | 10 | One fetch, including DNS, robots, redirects, and body |
 | `max_response_bytes` | 2097152 | Decoded response-body byte limit |
 | `max_item_chars` | 10000 | Text per evidence item |
 | `max_evidence_chars` | 60000 | Total retained evidence text |
 
-HTTP and provider retries are disabled. Tools execute sequentially. HTTP allows
+HTTP and provider retries are disabled. Tools execute sequentially; the paper
+indexes are asked together within one tool call. HTTP allows
 at most four redirects per fetch; parsing examines at most 200 feed entries and
 discovery retains at most four declared feeds. One model retry can repair missing
 or unknown citations, within the request limit. Tool/model budget exhaustion is a

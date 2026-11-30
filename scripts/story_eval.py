@@ -52,7 +52,11 @@ async def evaluate(case: dict, output: Path) -> dict:
         evidence = [item for run in captured for item in run.evidence.values()]
         papers = [item for item in evidence if item.kind == "paper"]
         cited = [ref for ref in result.references if ref.kind == "paper"]
-        searches = [step for step in result.steps if step.tool == "search_papers"]
+        searches = [
+            step
+            for step in result.steps
+            if step.tool in {"search_papers", "find_research"}
+        ]
         study = case["study"]
         row |= {
             "read": any(ref.kind == "article" for ref in result.references),

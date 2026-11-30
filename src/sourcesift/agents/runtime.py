@@ -46,6 +46,7 @@ from sourcesift.agents.steps import (
 from sourcesift.artifacts import citations_in
 from sourcesift.core.config import Settings
 from sourcesift.errors import ConfigurationError, InputError, ModelError
+from sourcesift.matching import Matcher
 from sourcesift.models import (
     Artifact,
     Evidence,
@@ -79,11 +80,17 @@ For direct URLs use research(direct_urls=..., source_ids=[], only_sources=[],
 window='any') unless freshness was requested. Use only URLs in the task.
 Use today/this_week when requested, recent by default for news. Arbitrary historical
 ranges are unsupported: explain that feeds provide only recent entries.
-search_papers finds research papers (evidence of kind "paper"). Search in a
-researcher's terms for the subject, not in a news report's wording. To compare
-a report with research, first look up the study it describes (its title or DOI,
-or its topic with order='newest'), then search again with kind='reviews',
-order='most_cited' for the established view of the field. Say
+To set a news report beside the research, read the report, then call
+find_research once with its evidence ID and two or three queries; it returns a
+short list of papers already checked for relevance, each with a role. Write
+from that list: do not follow it with search_papers unless it returned nothing
+or the user asks for something more. Begin with the study the report describes
+when study_found is true; when it is false say that the study was not found in
+the indexes searched and that the comparison rests on related work. Use
+"review" papers for the field's established background, briefly.
+search_papers is a plain search of research papers (evidence of kind "paper")
+for other questions: a topic with no report, a named paper, a follow-up. Search
+in a researcher's terms for the subject, not in a news report's wording. Say
 how each paper relates to a claim: consistent with it, contradicts it, does not
 address it, or the report overstates it (an association told as a cause, animal
 or laboratory work told as applying to people, a preprint told as settled, an
@@ -106,7 +113,7 @@ one research(direct_urls=...) call, then answer in this order. First, what the
 story is and what the outlets agree on. Second, where they differ: facts and
 numbers one gives and another does not, emphasis, who is quoted, and what each
 leaves out, naming the outlet for every point. Third, how the story's main
-claims relate to the research literature, as described above. Keep to the main
+claims relate to the research literature, using find_research as described above. Keep to the main
 claims; a story about a decision, an event, or a product may have little
 research behind it, and then say so briefly instead of forcing a comparison.
 A tool reply's evidence lists only items that are new or changed since the last
@@ -358,6 +365,8 @@ async def run_agent(
         artifacts=state.artifacts if state else None,
         news=news,
     )
+    matcher = Matcher(settings)
+    research.matcher = matcher
     payload = json.dumps(
         {
             "task": request.prompt,
@@ -433,7 +442,7 @@ async def run_agent(
 
     try:
         async with asyncio.timeout(settings.limits.timeout_seconds):
-            async with fetcher, _openrouter_model(settings) as model:
+            async with fetcher, matcher, _openrouter_model(settings) as model:
                 agent = Agent(
                     model,
                     output_type=str,
@@ -449,6 +458,7 @@ async def run_agent(
                     retries={"tools": 0, "output": 1},
                 )
                 agent.tool_plain(sequential=True)(research.research)
+                agent.tool_plain(sequential=True)(research.find_research)
                 agent.tool_plain(sequential=True)(research.search_papers)
                 if news is not None:
                     agent.tool_plain(sequential=True)(research.science_news)
