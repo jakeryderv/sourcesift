@@ -1,7 +1,8 @@
 # SourceSift
 
 SourceSift reads science, health, and technology news and sets it beside the
-research literature. It has a local web app, a Python SDK, and a one-off CLI.
+research literature. It is a local web app, with a one-off CLI and a small
+Python interface.
 
 - **The news, grouped.** The web app opens on recent stories from 21 outlets,
   grouped when several outlets report the same one.
@@ -12,11 +13,10 @@ research literature. It has a local web app, a Python SDK, and a one-off CLI.
   addressed, or overstated. It gives no true-or-false verdicts.
 
 Every claim carries a reference with its source and date, and missing evidence
-and access failures are disclosed. Papers are read by abstract only. The catalog
-also holds US Treasury and Bureau of Labor Statistics figures for checking
-numbers, and the agent can write cited documents with charts that export through
-[Quarto](https://quarto.org) when it is installed. No source needs an API key.
-The SDK is an early API and may evolve before 1.0.
+and access failures are disclosed. Papers are read by abstract only. The agent can
+write cited documents that export through [Quarto](https://quarto.org) when it
+is installed. No source needs an API key. The Python interface may change before
+1.0.
 
 ## Project Documentation
 
@@ -24,11 +24,7 @@ The SDK is an early API and may evolve before 1.0.
 
 The Markdown documents directly under `docs/` are the maintained project reference:
 
-- [Use cases and product scope](docs/use-cases.md): who SourceSift serves and how it
-  should behave.
-- [Design](docs/design.md): architecture, proposed interfaces, and technical decisions.
-- [Roadmap](docs/roadmap.md): implementation order, progress, and completion criteria.
-- [Web app](docs/web.md), [CLI guide](docs/cli.md), [Python SDK](docs/sdk.md), and
+- [Web app](docs/web.md), [CLI guide](docs/cli.md), [Python interface](docs/sdk.md), and
   [configuration](docs/configuration.md): current usage and defaults.
 - [Research and sources](docs/research.md): retrieval, evidence, and evaluation contracts.
 - [API reference](docs/reference/index.md): source-based reference rendered by MkDocs.
@@ -55,8 +51,6 @@ ssift ask "What are outlets saying about the new asteroid images, and do they ag
 ssift ask "How does this report relate to the research? https://example.com/report"
 ssift ask "Check health news" --artifact       # also saves the answer as an artifact
 ssift ask "Check science news" --json | jq .references # one JSON object for other programs
-ssift ask "Summarize this document" --file report.md
-cat report.md | ssift ask "Summarize this" > summary.md
 ssift web --continue                           # reopen the latest saved conversation
 ssift web --no-save                            # keep conversations in memory only
 ```
@@ -65,7 +59,7 @@ ssift web --no-save                            # keep conversations in memory on
 from sourcesift import SourceSift
 
 app = SourceSift()
-result = app.run_sync("Summarize this document", files=["report.md"])
+result = app.run_sync("What is in health news this week?")
 print(result.answer)
 # Inside an async application: result = await app.run(...)
 ```
@@ -75,10 +69,9 @@ saved and listed for reopening unless started with `--no-save`. Follow-ups retai
 evidence and citations, and "write a report on…" produces an artifact beside the
 chat. See the [web app guide](docs/web.md).
 
-Context and retrieved evidence are sent to the selected model through OpenRouter.
+Requests and retrieved evidence are sent to the selected model through OpenRouter.
 No model is selected implicitly. Research requires a tool-capable model. See the
-[configuration guide](docs/configuration.md) for background context, limits, and
-settings precedence.
+[configuration guide](docs/configuration.md) for limits and settings precedence.
 
 ## Development
 
@@ -139,7 +132,7 @@ uv build --no-sources
 uv run --locked twine check --strict dist/*
 ```
 
-Tests cover configuration, input boundaries, SDK execution, CLI composition,
+Tests cover configuration, input boundaries, the Python interface, CLI composition,
 provider transport, and release guardrails. Ordinary tests disable live model calls. Package runtime versions should be read through `importlib.metadata`
 instead of maintaining another hard-coded version in Python source.
 

@@ -13,13 +13,11 @@ from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 from sourcesift import (
     AgentSettings,
-    ContextSettings,
     InputError,
     Limits,
     ModelError,
     Settings,
     SourceSift,
-    load_settings,
 )
 from sourcesift.agents import runtime
 from sourcesift.retrieval.http import Fetcher, Page
@@ -148,40 +146,23 @@ async def test_followups_retain_evidence_and_upgrade_second_article(
 
 
 @pytest.mark.asyncio
-async def test_context_snapshot_reset_and_isolated_sessions(
-    settings, install, tmp_path
-):
-    profile = tmp_path / "context.md"
-    profile.write_text("My project is a library. Keep responses short.")
-    config = tmp_path / "config.toml"
-    config.write_text('[context]\ninstructions_file = "context.md"')
-    loaded = load_settings(
-        config, overrides={"agent": {"model": "example/test", "api_key": "private-key"}}
-    )
-    assert loaded.context.instructions_file == profile
-    app = SourceSift(loaded)
+async def test_reset_and_isolated_sessions(settings, install):
+    app = SourceSift(settings)
     session = app.session()
 
     def respond(messages, info):
         assert "private-key" not in str(messages)
-        assert "guidance" in str(messages)
         return ModelResponse(parts=[TextPart("Library summary")])
 
     install(respond)
-    await session.run("What is my project?")
-    profile.write_text("My project is now a park.")
+    await session.run("What is in the news?")
     await session.run("Shorter please")
-    assert "library" in session.context[0].text
     other = app.session()
-    assert other.turns == () and "park" in other.context[0].text
-    profile.unlink()
-    with pytest.raises(InputError):
-        session.reset()
-    assert len(session.turns) == 2
-    profile.write_text("New context")
+    assert other.turns == () and len(session.turns) == 2
     session.reset()
     assert len(session.turns) == 0
-    assert session.context[0].text == "New context"
+    with pytest.raises(InputError, match="max_input_bytes"):
+        await session.run("x" * 200_000)
 
 
 @pytest.mark.asyncio
@@ -300,30 +281,3 @@ async def test_streamed_drafts_repaired_and_tool_progress(settings, install):
     assert any(e.kind == "step" and e.text == "Thinking…" for e in events)
     assert "could not retrieve" in result.answer
     assert "S999" not in session.turns[0][1].answer
-
-
-@pytest.mark.asyncio
-async def test_session_files_and_request_context(settings, install, tmp_path):
-    from sourcesift import ContextDocument, Request
-
-    path = tmp_path / "notes.md"
-    path.write_text("My supplied notes")
-    app = SourceSift(
-        settings.model_copy(update={"context": ContextSettings(files=(path,))})
-    )
-    session = app.session(files=[path])
-
-    def respond(messages, info):
-        assert "Supplied inline" in str(messages)
-        assert "My supplied notes" in str(messages)
-        return ModelResponse(parts=[TextPart("Document analysis")])
-
-    install(respond)
-    await session.run(
-        Request(
-            prompt="summarize",
-            context=(ContextDocument(name="inline", text="Supplied inline"),),
-        ),
-        files=[path],
-    )
-    assert len(session.context) == 2

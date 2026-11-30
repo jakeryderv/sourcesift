@@ -1,9 +1,13 @@
 # SourceSift — Use Cases & Product Philosophy
 
+> Archived on 2026-11-29. This describes the earlier general research assistant.
+> SourceSift now reads science news beside the research literature; see the
+> [current documentation](../index.md).
+
 **Status:** Maintained product reference. Phases 1–3 implement supplied
 context, bounded research from registered sources, and interactive conversations in a local web app. These use cases also describe
 later product goals; plugin discovery, ranking workflows, and local/global expansion
-remain later work. See the [research guide](research.md)
+remain later work. See the [research guide](../research.md)
 for current coverage and limitations.
 
 **Related documents:** [Design and proposed interfaces](design.md),
@@ -225,6 +229,10 @@ Example `context.md`:
 
 ```markdown
 # User Context
+
+> Archived on 2026-11-29. This describes the earlier general research assistant.
+> SourceSift now reads science news beside the research literature; see the
+> [current documentation](../index.md).
 
 ## Background
 
@@ -453,7 +461,7 @@ Retained evidence has retrieval timestamps and is not presented as freshly check
 The user can cancel a turn or start a new conversation. The last request produces
 an artifact: a brief shown beside the chat that keeps its citations and can be
 exported. Conversations are saved and can be reopened unless the app is started
-with `--no-save`. See the [web app guide](web.md).
+with `--no-save`. See the [web app guide](../web.md).
 
 ## 7. Agent Responsibilities
 

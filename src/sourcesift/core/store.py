@@ -6,8 +6,8 @@ Each conversation has its own folder, named by its ID::
     <sessions directory>/<ID>/meta.json           its title and size, for listing
     <sessions directory>/<ID>/artifacts/          its artifacts, as saved files
 
-A saved conversation holds prompts, answers, retrieved evidence text, and the
-text of any attached documents, so the folders are private to the user.
+A saved conversation holds prompts, answers, and retrieved evidence text, so
+the folders are private to the user.
 Credentials and settings are never saved.
 """
 
@@ -25,9 +25,9 @@ from typing import Any, Literal
 from platformdirs import user_data_path
 from pydantic import ValidationError
 
-from sourcesift.data import Figure
+from sourcesift.contract import Contract
 from sourcesift.errors import InputError
-from sourcesift.models import Artifact, ContextDocument, Contract, Evidence, Result
+from sourcesift.models import Artifact, Evidence, Result
 
 _ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{8}")
 MAX_META_BYTES = 16_384
@@ -49,12 +49,10 @@ class SavedConversation(Contract):
     # Model framework messages, validated by the session when it resumes.
     messages: list[Any]
     evidence: tuple[Evidence, ...]
-    figures: tuple[Figure, ...] = ()
     artifacts: tuple[Artifact, ...] = ()
     next_id: int
     limitations: tuple[str, ...]
     turns: tuple[SavedTurn, ...]
-    context: tuple[ContextDocument, ...]
 
 
 class ConversationInfo(Contract):
@@ -184,7 +182,16 @@ class SessionStore:
             if path.parent.is_symlink():
                 raise ValueError
             raw = self._bounded(path, max_bytes)
-            return SavedConversation.model_validate(json.loads(raw.decode("utf-8")))
+            data = json.loads(raw.decode("utf-8"))
+            if isinstance(data, dict):
+                # Charts and attached documents were removed; a conversation
+                # saved with them still opens, without them.
+                data.pop("figures", None)
+                data.pop("context", None)
+                for turn in data.get("turns") or ():
+                    if isinstance(turn, dict) and isinstance(turn.get("result"), dict):
+                        turn["result"].pop("figures", None)
+            return SavedConversation.model_validate(data)
         except FileNotFoundError:
             raise InputError("There is no such saved conversation.") from None
         except (OSError, UnicodeError, ValueError, ValidationError):

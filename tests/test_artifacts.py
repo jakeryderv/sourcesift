@@ -11,7 +11,6 @@ import pytest
 
 from sourcesift import (
     Artifact,
-    Figure,
     InputError,
     Reference,
     Result,
@@ -30,11 +29,6 @@ from sourcesift.artifacts import (
 )
 
 WHEN = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
-TABLE = {
-    "name": "Debt",
-    "columns": [{"name": "Date", "kind": "time"}, {"name": "Total", "unit": "USD"}],
-    "rows": [["2026-10-13", 38000000000100.5], ["2026-10-14", 38000000000300.5]],
-}
 
 
 def reference(key="S1", **changes):
@@ -54,19 +48,6 @@ def reference(key="S1", **changes):
     return Reference.model_validate(values | changes)
 
 
-def figure(key="F1"):
-    return Figure(
-        id=key,
-        title="Debt",
-        kind="line",
-        x="Date",
-        y=("Total",),
-        source_id="us-treasury",
-        evidence_ids=("S2",),
-        table=TABLE,
-    )
-
-
 def artifact(markdown="The library was **approved** [S1].", **changes):
     values = {"id": "A1", "title": "Library: news", "updated_at": WHEN}
     return Artifact.model_validate(values | {"markdown": markdown} | changes)
@@ -74,11 +55,10 @@ def artifact(markdown="The library was **approved** [S1].", **changes):
 
 def result(**changes):
     values = {
-        "answer": "The library was **approved** [S1].\n\n![Debt](F1)",
+        "answer": "The library was **approved** [S1]. Debt rose [S2].",
         "model": "example/test",
         "limitations": ("Only the feed summary was retrieved.",),
         "references": (reference(), reference("S2", title="Debt data")),
-        "figures": (figure(),),
     }
     return Result.model_validate(values | changes)
 
@@ -99,7 +79,8 @@ def test_qmd_runs_no_code_and_uses_quarto_citations():
     assert "bibliography: references.json" in header
     assert "csl: references.csl" in header
     assert "Approved [@S1]. Both agree [@S1; @S2] and [@S1; @S3]." in body
-    assert "![Debt](figures/F1.png)" in body and "See [@S2]." in body
+    # An image left in an older artifact is dropped, not passed to Quarto.
+    assert "![" not in body and "See [@S2]." in body
     # A line of dashes in the text cannot open a second YAML block.
     assert "\n---\n" not in body and "\n***\n" in body
     assert "## Notes\n\n- Coverage is a \\*sample\\*." in body
@@ -121,21 +102,19 @@ def test_qmd_runs_no_code_and_uses_quarto_citations():
         ("{{< include /etc/passwd >}}", "shortcodes"),
         ("`<script>x</script>`{=html}", "raw markup"),
         ("Claim [S1] and [S7].", "unknown: S7"),
-        ("![Debt](F2)", "only images"),
-        ("![x](https://example.com/p.png)", "only images"),
-        ("![x](/home/user/.ssh/key.png)", "only images"),
+        ("![Debt](F2)", "cannot contain images"),
+        ("![x](https://example.com/p.png)", "cannot contain images"),
+        ("![x](/home/user/.ssh/key.png)", "cannot contain images"),
     ],
 )
 def test_text_that_could_run_code_or_cite_nothing_is_refused(markdown, problem):
-    found = artifact_problem(
-        "Title", markdown, evidence_ids=["S1"], figure_ids=["F1"], max_chars=1000
-    )
+    found = artifact_problem("Title", markdown, evidence_ids=["S1"], max_chars=1000)
     assert found is not None and problem in found
 
 
 def test_plain_cited_markdown_is_accepted():
-    text = "## Summary\n\nApproved [S1].\n\n```python\nprint('shown, not run')\n```\n\n![Debt](F1)"
-    check = {"evidence_ids": ["S1"], "figure_ids": ["F1"], "max_chars": 1000}
+    text = "## Summary\n\nApproved [S1].\n\n```python\nprint('shown, not run')\n```"
+    check = {"evidence_ids": ["S1"], "max_chars": 1000}
     assert artifact_problem("Title", text, **check) is None
     assert "title" in str(artifact_problem("  ", text, **check))
 
@@ -158,35 +137,27 @@ def test_references_become_a_csl_bibliography():
     assert bare["note"] == "feed summary."
 
 
-def test_saving_writes_the_document_its_references_and_its_figures(tmp_path):
+def test_saving_writes_the_document_and_its_references(tmp_path):
     folder = tmp_path / "nested" / "out"
     kept = artifact_from_answer("Check the\nlibrary news", result(), now=WHEN)
     assert kept.id == "A1" and kept.title == "Check the library news"
     assert kept.notes == ("Only the feed summary was retrieved.",)
     extra = [reference("S9", title="Never cited")]
-    (path,) = save_artifacts(
-        folder, [kept], [*result().references, *extra], [figure(), figure("F2")]
-    )
+    (path,) = save_artifacts(folder, [kept], [*result().references, *extra])
     assert path == folder / "A1-check-the-library-news.qmd"
     assert artifact_filename(artifact(title="???")) == "A1.qmd"
     text = path.read_text(encoding="utf-8")
-    assert "approved** [@S1]" in text and "![Debt](figures/F1.png)" in text
-    # Only what the artifact cites or places is written; a figure cites its data.
+    assert "approved** [@S1]" in text
+    # Only what the artifact cites is written.
     listed = json.loads((folder / "references.json").read_text(encoding="utf-8"))
     assert [entry["id"] for entry in listed] == ["S1", "S2"]
-    assert sorted(p.name for p in (folder / "figures").iterdir()) == [
-        "F1.json",
-        "F1.png",
-    ]
-    assert (folder / "figures" / "F1.png").read_bytes().startswith(b"\x89PNG")
-    recipe = (folder / "figures" / "F1.json").read_text(encoding="utf-8")
-    assert Figure.model_validate_json(recipe) == figure()
+    assert not (folder / "figures").exists()
 
     # Saving a revision replaces the files, including after a new title.
     revised = kept.model_copy(
         update={"title": "Renamed", "markdown": "Short.", "version": 2}
     )
-    (again,) = save_artifacts(folder, [revised], [], [])
+    (again,) = save_artifacts(folder, [revised], [])
     assert again.name == "A1-renamed.qmd" and not path.exists()
     assert "bibliography" not in again.read_text(encoding="utf-8")
     assert [p.name for p in folder.glob("*.qmd")] == ["A1-renamed.qmd"]
@@ -196,7 +167,7 @@ def test_saving_does_not_write_through_a_link(tmp_path):
     target = tmp_path / "outside.txt"
     target.write_text("keep", encoding="utf-8")
     (tmp_path / "A1-library-news.qmd").symlink_to(target)
-    save_artifacts(tmp_path, [artifact()], [reference()], [])
+    save_artifacts(tmp_path, [artifact()], [reference()])
     assert target.read_text(encoding="utf-8") == "keep"
     assert not (tmp_path / "A1-library-news.qmd").is_symlink()
 
@@ -212,7 +183,7 @@ def test_new_folders_are_never_reused(tmp_path, monkeypatch):
     with pytest.raises(InputError, match="artifacts directory"):
         new_artifact_folder(blocker / "inside", "task")
     with pytest.raises(InputError, match="artifacts directory"):
-        save_artifacts(blocker / "inside", [artifact()], [], [])
+        save_artifacts(blocker / "inside", [artifact()], [])
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     default = new_artifact_folder(None, "task", now=WHEN)
     if sys.platform.startswith("linux"):
@@ -246,10 +217,8 @@ def test_cli_artifact_flag_saves_and_keeps_stdout_clean(monkeypatch, capsys, tmp
     assert folder.name.endswith("-library-news")
     saved = folder / "A1-library-news.qmd"
     assert "approved** [@S1]" in saved.read_text(encoding="utf-8")
-    assert (folder / "figures" / "F1.png").is_file()
     assert f"artifact saved to {saved}" in out.err
     assert "artifact saved" not in out.out and out.out.startswith("The library")
-    assert "Figures:\n- F1: Debt (line chart) [S2]" in out.out
 
     # A document the model wrote is saved as written, not replaced by the answer.
     written = artifact("## Findings\n\nApproved [S1].", id="A1", title="Findings")
@@ -266,9 +235,9 @@ def test_cli_artifact_flag_saves_and_keeps_stdout_clean(monkeypatch, capsys, tmp
 def test_quarto_renders_a_saved_artifact_without_running_anything(tmp_path):
     hostile = artifact(
         "Approved [S1].\n\n<script>document.title='x'</script>\n\n"
-        "```python\nopen('RAN', 'w')\n```\n\n![Debt](F1)"
+        "```python\nopen('RAN', 'w')\n```"
     )
-    (path,) = save_artifacts(tmp_path, [hostile], result().references, [figure()])
+    (path,) = save_artifacts(tmp_path, [hostile], result().references)
     done = subprocess.run(
         ["quarto", "render", path.name, "--to", "html"],
         cwd=tmp_path,

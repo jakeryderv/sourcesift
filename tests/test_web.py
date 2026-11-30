@@ -9,29 +9,36 @@ from contextlib import asynccontextmanager
 import pytest
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
-from sample_source import hacker_news
 from starlette.testclient import TestClient
 
 from sourcesift import AgentSettings, ArtifactsSettings, Settings, SourceSift, cli
 from sourcesift import export as export_module
 from sourcesift.agents import runtime
-from sourcesift.builtin import BUILTIN_CATALOG, DATA_SOURCES
-from sourcesift.core import application
 from sourcesift.core.config import SessionsSettings
 from sourcesift.errors import InputError
 from sourcesift.export import export_artifact, export_formats
-from sourcesift.extend import Toolkit
 from sourcesift.retrieval.http import Fetcher, Page
 from sourcesift.web.server import create_app, render_markdown
 
 TOKEN = "launch-token"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
-HITS = {
-    "hits": [
-        {"objectID": "1", "title": "First", "points": 10, "num_comments": 2},
-        {"objectID": "2", "title": "Second", "points": 5, "num_comments": 1},
-    ]
+PAPERS = {
+    "resultList": {
+        "result": [
+            {
+                "id": str(number),
+                "source": "MED",
+                "doi": f"10.1/{number}",
+                "title": title,
+                "journalInfo": {"journal": {"title": "A Journal"}},
+                "pubYear": "2026",
+                "abstractText": "An abstract.",
+            }
+            for number, title in ((1, "First"), (2, "Second"))
+        ]
+    }
 }
+NO_PREPRINTS = b'<feed xmlns="http://www.w3.org/2005/Atom"></feed>'
 
 
 @pytest.fixture
@@ -42,39 +49,29 @@ def served(monkeypatch, tmp_path):
     async def respond(messages, info):
         calls = sum(isinstance(m, ModelResponse) for m in messages)
         if calls == 0:
-            args = json.dumps({"source_id": "hacker-news", "params": {}})
+            args = json.dumps({"query": "front page"})
             yield {
-                0: DeltaToolCall(name="query_source", json_args=args, tool_call_id="c1")
-            }
-        elif calls == 1:
-            args = json.dumps(
-                {"evidence_id": "S1", "kind": "bar", "x": "Story", "y": ["Points"]}
-            )
-            yield {
-                0: DeltaToolCall(name="make_figure", json_args=args, tool_call_id="c2")
+                0: DeltaToolCall(
+                    name="search_papers", json_args=args, tool_call_id="c1"
+                )
             }
         else:
-            yield "**First** leads. [S1]\n\n![Points](F1)\n\n"
+            yield "**First** leads. [S1]\n\n"
             yield "<script>x</script> ![i](http://t/p.png)"
 
     @asynccontextmanager
     async def model(settings):
         yield FunctionModel(stream_function=respond)
 
-    async def get(self, url):
+    async def get(self, url, **options):
         fetched.append(url)
         self.requests += 1
-        return Page(url, url, json.dumps(HITS).encode(), "application/json")
+        if "arxiv.org" in url:
+            return Page(url, url, NO_PREPRINTS, "application/atom+xml")
+        return Page(url, url, json.dumps(PAPERS).encode(), "application/json")
 
     monkeypatch.setattr(runtime, "_openrouter_model", model)
     monkeypatch.setattr(Fetcher, "get", get)
-    # A sample data source stands in for a built-in one that returns a table.
-    monkeypatch.setattr(
-        application, "BUILTIN_CATALOG", (*BUILTIN_CATALOG, hacker_news.source)
-    )
-    monkeypatch.setattr(
-        application, "builtin_toolkit", lambda: Toolkit([*DATA_SOURCES, hacker_news])
-    )
     core = SourceSift(
         Settings(
             agent=AgentSettings(model="example/test", api_key="test-key"),
@@ -125,11 +122,11 @@ def test_only_this_launchs_page_can_use_the_api(served):
     assert client.get("/api/sessions/unknown", headers=AUTH).status_code == 400
 
 
-def test_turn_streams_progress_then_a_result_with_a_figure(served):
+def test_turn_streams_progress_then_a_result(served):
     client, fetched = served
     session = client.post("/api/sessions", json={}, headers=AUTH).json()
     assert session["model"] == "example/test" and session["turns"] == []
-    assert len(session["sources"]) == 25
+    assert len(session["sources"]) == 22
     assert {"id", "name", "kind", "description", "enabled"} <= set(
         session["sources"][0]
     )
@@ -148,40 +145,33 @@ def test_turn_streams_progress_then_a_result_with_a_figure(served):
     # Each tool call is reported when it starts and when it finishes.
     steps = [event["step"] for event in stream if event["event"] == "step"]
     assert [(s["tool"], s["state"]) for s in steps] == [
-        ("query_source", "running"),
-        ("query_source", "done"),
-        ("make_figure", "running"),
-        ("make_figure", "done"),
+        ("search_papers", "running"),
+        ("search_papers", "done"),
     ]
-    assert steps[0]["title"] == "Getting data from Hacker News"
+    assert steps[0]["title"] == "Searching research papers"
+    assert steps[0]["lines"] == ["query: front page"]
     assert steps[1]["summary"] == "2 new items" and "[S1] First" in steps[1]["lines"]
-    assert steps[2]["title"] == "Drawing a bar chart"
-    assert steps[3]["summary"] == "Hacker News front page"
     # Drafts arrive already rendered, growing as the model writes.
     drafts = [event["html"] for event in stream if event["event"] == "draft"]
     assert "<strong>First</strong>" in drafts[0] and len(drafts[-1]) > len(drafts[0])
     turn = stream[-1]["turn"]
     assert turn["prompt"] == "front page"
-    (figure,) = turn["result"]["figures"]
-    assert figure["id"] == "F1" and figure["source_id"] == "hacker-news"
-    assert figure["table"]["name"] == "Hacker News front page"
-    assert figure["table"]["rows"][0][:2] == ["First", 10.0]
-    # Markdown is rendered; raw HTML is escaped and only the figure is an image.
+    assert turn["result"]["references"][0]["kind"] == "paper"
+    assert turn["result"]["selected_sources"] == ["literature"]
+    # Markdown is rendered; raw HTML is escaped and no image is drawn.
     html = turn["answer_html"]
     assert "<strong>First</strong>" in html and "<script>" not in html
-    assert "&lt;script&gt;" in html and html.count("<img") == 1
-    assert 'data-figure="F1"' in html and 'src="data:image/png;base64,iVBOR' in html
+    assert "&lt;script&gt;" in html and "<img" not in html
     assert (
         "http://t/p.png" not in html and '<span class="missing-figure">i</span>' in html
     )
-    # While the answer is being written the figure is not yet part of the page.
-    assert "<img" not in drafts[-1]
-    assert len(fetched) == 1
+    # One request to each index.
+    assert len(fetched) == 2
 
     # The conversation survives a page reload, and an answer can be kept.
     again = client.get(base, headers=AUTH).json()
     assert again["id"] == session["id"] and len(again["turns"]) == 1
-    assert [s["state"] for s in turn["result"]["steps"]] == ["done", "done"]
+    assert [s["state"] for s in turn["result"]["steps"]] == ["done"]
     assert (
         client.post(f"{base}/artifacts", json={"turn": 5}, headers=AUTH).status_code
         == 400
@@ -189,7 +179,7 @@ def test_turn_streams_progress_then_a_result_with_a_figure(served):
     kept = client.post(f"{base}/artifacts", json={"turn": 0}, headers=AUTH).json()
     assert kept["id"] == "A1"
     (artifact,) = kept["artifacts"]
-    assert artifact["title"] == "front page" and 'data-figure="F1"' in artifact["html"]
+    assert artifact["title"] == "front page" and "<strong>First" in artifact["html"]
     assert artifact["earlier"] == []
     assert client.get(base, headers=AUTH).json()["artifacts"] == kept["artifacts"]
     large = client.post(f"{base}/turns", content=b"x" * 1_100_000, headers=AUTH)
@@ -207,15 +197,14 @@ def test_sources_can_be_limited_for_one_conversation(served):
         client.put(base, json={"enabled": ["missing"]}, headers=AUTH).status_code == 400
     )
     assert client.put(base, json={"enabled": "npr"}, headers=AUTH).status_code == 400
-    # With Hacker News switched off, the model's query finds no source.
+    # With the paper search switched off, the model's search finds nothing.
     stream = events(
         client.post(
             f"/api/sessions/{session['id']}/turns", json={"prompt": "hn"}, headers=AUTH
         )
     )
-    assert stream[-1]["event"] in {"result", "error"}
-    if stream[-1]["event"] == "result":
-        assert stream[-1]["turn"]["result"]["figures"] == []
+    # The scripted answer cites a paper that was never found, so it is refused.
+    assert stream[-1]["event"] == "error"
     other = client.post("/api/sessions", json={}, headers=AUTH).json()
     assert all(source["enabled"] for source in other["sources"])
 
@@ -262,7 +251,7 @@ def test_an_artifact_downloads_as_its_file_or_a_zip_with_what_it_needs(served):
     source = client.get(f"{base}/A1/download?format=qmd", headers=AUTH)
     assert 'filename="A1-front-page.qmd"' in source.headers["content-disposition"]
     assert "**First** leads. [@S1]" in source.text
-    assert "![Points](figures/F1.png)" in source.text
+    assert "![" not in source.text
     packed = client.get(f"{base}/A1/download", headers=AUTH)
     assert 'filename="A1-front-page.zip"' in packed.headers["content-disposition"]
     with zipfile.ZipFile(io.BytesIO(packed.content)) as bundle:
@@ -270,8 +259,6 @@ def test_an_artifact_downloads_as_its_file_or_a_zip_with_what_it_needs(served):
             "A1-front-page.qmd",
             "references.json",
             "references.csl",
-            "figures/F1.png",
-            "figures/F1.json",
         }
     for path in (f"{base}/A9/download", f"{base}/A1/download?format=exe"):
         assert client.get(path, headers=AUTH).status_code == 400

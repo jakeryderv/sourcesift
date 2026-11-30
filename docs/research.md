@@ -3,8 +3,7 @@
 SourceSift reads science, health, and technology news and sets it beside the
 research literature. Ask naturally: "what is in science news," "what are outlets
 saying about the new asteroid images," or paste a report's link and ask how its
-claims relate to the research. The model selects sources from their descriptions
-and your context. There is no keyword router, category flag, or web search.
+claims relate to the research. The model selects sources from their descriptions. There is no keyword router, category flag, or web search.
 
 ## Built-in catalog
 
@@ -47,7 +46,7 @@ Feeds are public recent-entry sources, not historical archives. A reachable feed
 does not imply that every linked article is accessible; subscriptions, robots
 restrictions, JavaScript, and extraction failures can limit article access.
 Custom source definitions use the same adapters; see [configuration](configuration.md)
-and [SDK registration](sdk.md#source-definitions).
+and [adding an outlet](sdk.md#adding-an-outlet).
 
 ## Science news across outlets
 
@@ -81,28 +80,7 @@ terms can stay separate, and two different stories about the same subject can
 be joined. An outlet that forbids automated reading in its robots rules is not
 in the catalog.
 
-## Live data sources
-
-Some sources answer with current data instead of offering a feed. The model
-reaches them through the `query_source` tool with typed parameters, and their
-records are cited like any other evidence, with the kind `api record`.
-
-| ID | Parameters | Evidence | Tables for figures |
-|---|---|---|---|
-| `us-treasury` | `dataset`: `debt`, `interest-rates`, or `exchange-rates`; `days` of history for `debt` (7 to 3650, default 30) | The latest published figures with their record date; for `debt`, also the range of the history retrieved | `debt`: the three debt figures by day. Others: name and value |
-| `bls` | `series`: `unemployment-rate`, `labor-force-participation`, `nonfarm-payrolls`, `average-hourly-earnings`, `consumer-prices`, or `core-consumer-prices`; `years` of history (1 to 9, default 5) | The latest monthly value and the past year of values, with preliminary figures marked | The series by month; earnings and price series add the 12-month percent change |
-
-Each is defined in Python with a parameter model. Parameters are validated before
-any request is made; invalid ones are returned to the model to correct. A source
-requests only its own documented endpoints, so the model cannot choose a host or
-path. Requests use the same bounded HTTP adapter as feeds, so address checks,
-robots rules, byte limits, and the request budget all apply. A Treasury record date is a
-reporting period rather than a publication time, so those records are not
-filtered by the date window; the same holds for a Bureau of Labor Statistics
-reference month. BLS figures come from its public API without a key, which
-allows about 25 requests a day from one address. The 12-month change in a BLS
-price or earnings series is computed by SourceSift from the values retrieved.
-
+## Research literature
 ### Research literature
 
 The `literature` source searches research papers so that a news report can be
@@ -144,70 +122,17 @@ What this does not do:
 
 ### Robots rules and public APIs
 
-A `robots.txt` file tells crawlers which pages not to collect. Some public data
-APIs disallow all crawlers on their API host while documenting that host for
-programs to call. A data source can therefore declare the API hosts it calls, and
-requests to exactly those hosts skip the robots check. The
-Bureau of Labor Statistics source (`api.bls.gov`) and the literature source
-(`www.ebi.ac.uk` and `export.arxiv.org`). Feeds, articles,
-discovery, and every other host are still checked, and address checks, size
-limits, timeouts, and the request budget apply to every request.
-
-## Figures
-
-A live data source can return its data as tables alongside the text the model
-reads. The model is told each table's columns and may call the `make_figure`
-tool to draw a chart from one of them, naming the columns to use:
-
-| Option | Meaning |
-|---|---|
-| `kind` | `line`, `area`, `bar`, `stacked_bar`, `scatter`, or `donut` |
-| `x` | The column across the chart: a time or number column, or categories for bars and donuts |
-| `y` | One to eight numeric columns |
-| `series` | A column whose values split one `y` column into separate series |
-| `log_scale`, `title` | A logarithmic value axis; the chart's title |
-| `period`, `combine` | One point per `day`, `week`, `month`, `quarter`, or `year`, taking the `last` or `first` recorded value or the `mean`, `sum`, `min`, or `max` |
-| `since`, `top` | Start at an ISO date; keep only the N largest rows |
-
-The tool returns an ID such as `F1`. The model places the figure in its answer
-or in an artifact with an ordinary Markdown image whose target is that ID:
-`![US public debt in 2026](F1)`.
-
-- The picture is drawn in Python with Matplotlib, as a PNG on a white
-  background. It needs no browser or network, so it is the same in the web app,
-  in a saved artifact, and from the SDK.
-- The model chooses the kind and the columns. It cannot pass values: the
-  application draws the figure from the rows the source returned, so a number on
-  the chart always comes from retrieved data.
-- A recipe that does not fit the table (a column that does not exist or is not
-  numeric, more than 60 bars, more than 8 series) is refused with the reason,
-  which the model can correct.
-- A figure is a snapshot of the data when it was retrieved, and it counts as a
-  citation of that evidence. To update it, ask again.
-- A figure the model made but did not place is added to the end of the answer.
-- `limits.max_figures` (default 4) bounds new figures per turn; a conversation
-  holds at most 48.
-- In a conversation, a follow-up can draw data retrieved in an earlier turn
-  without another request while the conversation is open. A saved conversation
-  keeps its figures, with the rows each was drawn from, but not the other tables.
-- Tables, headline numbers, and lists are written by the model as Markdown.
-  The `read_table` tool gives it rows of a retrieved table to quote, at most 60
-  at a time, with the same `period`, `combine`, `since`, and `top` options to
-  summarize a long table first. The model sees only the rows it reads this way
-  and the evidence text. There are no maps.
-- Summarizing never invents a value: a `last` or `first` point is one recorded
-  row with its own date, and the other choices are computed by the application
-  from the retrieved rows.
-- Each request in a conversation lists the tables still held, so a follow-up
-  charts or reads them instead of querying the source again.
-
-Figures are returned as `Result.figures` and in `--json` output: the recipe and
-the rows, not the picture. `sourcesift.render_png(figure)` draws one.
+A `robots.txt` file tells crawlers which pages not to collect. Europe PMC and
+arXiv disallow crawlers on their API hosts while documenting those hosts for
+programs to call, so requests to exactly `www.ebi.ac.uk` and
+`export.arxiv.org` skip the robots check. Feeds, articles, discovery, and every
+other host are still checked, and address checks, size limits, timeouts, and the
+request budget apply to every request.
 
 ## Artifacts
 
 An artifact is a document the model writes for keeping: a report, a briefing, a
-comparison. In `ssift web` and SDK sessions the model has a `write_artifact`
+comparison. In `ssift web` and Python sessions the model has a `write_artifact`
 tool taking a title and Markdown; `ssift ask --artifact` enables it for one
 request. Passing an existing artifact's ID revises it and raises its version.
 
@@ -215,8 +140,7 @@ The model has no tool that writes a file or runs code. The application checks
 the text and writes the files itself. An artifact is refused, with the reason
 returned to the model, when it:
 
-- cites an evidence ID that does not exist, or contains an image that is not a
-  figure made in this conversation;
+- cites an evidence ID that does not exist, or contains an image;
 - contains a Quarto code cell (```` ```{python} ````), inline code that runs,
   a shortcode (`{{< include … >}}`), or a raw HTML or LaTeX block;
 - starts with a YAML header, or is longer than `limits.max_artifact_chars`
@@ -230,19 +154,16 @@ freshness, retrieval gaps) of the turn that wrote it.
 A saved artifact is a small folder that [Quarto](https://quarto.org) can render:
 
 ```text
-A1-us-public-debt-in-2026.qmd   the document
-references.json                 the cited references (CSL JSON)
-references.csl                  the citation style: numbered references
-figures/F1.png                  each placed figure
-figures/F1.json                 its recipe and the rows it was drawn from
+A1-alpha-gal-and-the-research.qmd   the document
+references.json                     the cited references (CSL JSON)
+references.csl                      the citation style: numbered references
 ```
 
 In the `.qmd` file each `[S1]` is written as the Quarto citation `[@S1]`, so
 Quarto formats the reference list from `references.json` and links each
 citation to it. `references.csl` makes an export print `[1]` in the text and a
 numbered list in the order first cited, as the web app shows them; replace it
-with any CSL style to change that. A figure points at its picture in `figures/`. The notes become a
-"Notes" section.
+with any CSL style to change that. The notes become a "Notes" section.
 
 Rendering the file runs no code and reads no other file. The header sets
 `execute: enabled: false` and turns off raw HTML and LaTeX, and the checks above
@@ -254,10 +175,6 @@ Quarto is optional. Without it the `.qmd` file reads as Markdown. With it,
 `quarto render <file> --to html`, `typst` (PDF), `docx`, or `revealjs` (slides)
 produces a finished document, and the web app offers the same exports as
 buttons.
-
-arXiv's search API also disallows all automated agents in `robots.txt`. It has
-not been given the exemption above, so arXiv is read through its RSS feed without
-search.
 
 ## Selection and retrieval
 
@@ -333,22 +250,6 @@ article extraction, date windows/DST, duplicates, redirects, HTTP limits, partia
 failures, named-only restrictions, and citation repair. Live models are disabled.
 Hypothesis additionally checks URL-normalization idempotence.
 
-Run the fixed eight-case evaluation explicitly from a checkout:
-
-```sh
-export SOURCESIFT_MODEL=openai/gpt-6.1-sol
-export SOURCESIFT_REASONING_EFFORT=medium
-uv run --locked python scripts/research_eval.py
-# Or one case:
-uv run --locked python scripts/research_eval.py --case named-only
-```
-
-Set `OPENROUTER_API_KEY` securely first. To deliberately load a local ignored `.env`,
-use `uv run --env-file .env ...`; the application never loads it automatically.
-This evaluation incurs model usage and contacts public publishers. Two cases use
-a live model with synthetic unavailable/date/duplicate source fixtures. No other
-case substitutes publisher content. Default output is ignored `evaluation-results/`.
-
 ### Reports compared with their study
 
 `scripts/story_eval.py` tests the comparison with research. Each of the fifteen
@@ -367,25 +268,7 @@ linked but in neither, and the report links no study. The reports were collected
 on 2026-11-29 and publishers can move or remove them. The measures are counts;
 whether an answer represents the study fairly still needs a person to read it.
 
-Records include the exact request/context, model/effort, selected sources, window,
-answer, references, evidence, elapsed time, and reported usage. Automatic selection
-and evidence-presence checks are smoke checks; fill in the separate human-review
-fields after checking relevance, each citation's support, and freshness disclosures.
-Keep these records private if prompts/context are private. They are not persisted
-by normal application requests.
-
-The Phase 2 acceptance baseline (2026-10-15 UTC / October 14 US Central) used
-`openai/gpt-6.1-sol` at medium effort. All eight source-selection/evidence-presence
-checks passed, taking 4.27–16.54 seconds and two or three model requests per case.
-Codex reviewed the 12 cited references against captured evidence; the observed
-claims were supported, missing dates/access were disclosed, and the named-only
-cases did not substitute other publications. A separate actual CLI check fetched
-and summarized a direct article URL with clean plain-text output.
-
-The committed `evaluations/baseline.json` records prompts, settings, source sets,
-windows, usage, timings, and review notes without reproducing publisher articles.
-This is a small agent-reviewed acceptance baseline, not an independent human
-assessment or a measured general accuracy rate. Before expanding the catalog,
-require these eight checks to stay green, zero unknown citation IDs, explicit
-unknown-date handling, and review every cited claim in the fixed cases. Add labeled
-cases for the new coverage before setting broader relevance targets.
+Each case's record (request, model and effort, answer, references, evidence,
+time, and usage) is written to `evaluation-results/story/`, which is not
+committed. The earlier eight-case source-selection evaluation was removed with
+the general assistant in 0.10.

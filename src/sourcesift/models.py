@@ -6,15 +6,6 @@ from typing import Literal
 from pydantic import Field, field_validator
 
 from sourcesift.contract import Contract
-from sourcesift.data import Figure
-
-
-class ContextDocument(Contract):
-    """Text supplied by the user, with a label rather than an external citation."""
-
-    name: str = Field(min_length=1, max_length=512)
-    text: str = Field(repr=False)
-    role: Literal["background", "document", "guidance"] = "document"
 
 
 class Step(Contract):
@@ -41,10 +32,9 @@ class SessionEvent(Contract):
 
 
 class Request(Contract):
-    """One independent request; documents are context, not system instructions."""
+    """One independent request."""
 
     prompt: str = Field(repr=False)
-    context: tuple[ContextDocument, ...] = Field(default=(), repr=False)
     output_format: Literal["markdown", "plain"] = "markdown"
 
     @field_validator("prompt")
@@ -90,8 +80,7 @@ class Evidence(Reference):
 class Artifact(Contract):
     """A document the agent wrote, or an answer the user kept as one.
 
-    ``markdown`` cites evidence as ``[S1]`` and places figures as
-    ``![Title](F1)``. ``notes`` are the application's coverage notes for the turn
+    ``markdown`` cites evidence as ``[S1]``. ``notes`` are the application's coverage notes for the turn
     that wrote it. ``id`` (A1, A2, ...) is stable within a conversation and
     ``version`` counts revisions.
     """
@@ -116,10 +105,8 @@ class ResearchWindow(Contract):
 class Result(Contract):
     """Answer, explicit capability limitations, and reported usage.
 
-    ``figures`` are the charts the answer or its artifacts place, in order. Each
-    holds its recipe and the retrieved rows; ``sourcesift.render_png`` draws its
-    picture. ``artifacts`` are documents written or revised in this turn.
-    ``references`` covers the answer, those artifacts, and those figures.
+    ``artifacts`` are documents written or revised in this turn. ``references``
+    covers the answer and those artifacts.
     """
 
     answer: str = Field(repr=False)
@@ -127,7 +114,6 @@ class Result(Contract):
     usage: Usage = Field(default_factory=Usage)
     model: str
     references: tuple[Reference, ...] = ()
-    figures: tuple[Figure, ...] = ()
     artifacts: tuple[Artifact, ...] = ()
     steps: tuple[Step, ...] = ()
     selected_sources: tuple[str, ...] = ()

@@ -1,12 +1,16 @@
 # SourceSift — Design Document
 
+> Archived on 2026-11-29. This describes the earlier general research assistant.
+> SourceSift now reads science news beside the research literature; see the
+> [current documentation](../index.md).
+
 **Python-first, plugin-driven research with prompt-driven source selection.**
 
 **Status:** Phases 1–3 implement the SDK, CLI, supplied context, registered
 sources, bounded retrieval, evidence references, and interactive terminal chat. Executable plugins and later
 roadmap capabilities remain planned. Current contracts are documented in the
-[SDK](sdk.md), [CLI](cli.md), [research](research.md), and
-[configuration](configuration.md) references.
+[SDK](../sdk.md), [CLI](../cli.md), [research](../research.md), and
+[configuration](../configuration.md) references.
 
 **Related documents:** [Use cases and scope](use-cases.md),
 [implementation roadmap](roadmap.md), and [setup and releases](https://github.com/jakeryderv/sourcesift#readme).
@@ -218,7 +222,7 @@ They do not need to configure topic filters before making a request.
   documented order. Read stdin only when piped/redirected, so normal terminal calls
   do not wait for input unexpectedly.
 
-The [configuration reference](configuration.md) defines implemented locations,
+The [configuration reference](../configuration.md) defines implemented locations,
 environment variables, precedence, and limits. The CLI and SDK share these models.
 
 ## 6. Public SDK and CLI
@@ -235,6 +239,10 @@ result = app.run_sync("Summarize this document", files=["report.md"])
 print(result.answer)
 
 # In an existing async application:
+
+> Archived on 2026-11-29. This describes the earlier general research assistant.
+> SourceSift now reads science news beside the research literature; see the
+> [current documentation](../index.md).
 # result = await app.run("Summarize this document", files=["report.md"])
 ```
 
@@ -260,7 +268,7 @@ Default output is readable Markdown, with a plain-text output option. Primary
 results go to stdout; diagnostics and progress go to stderr. Scripts must not need
 interactive input. The exit convention is `0` for a usable result (including
 clearly disclosed partial coverage), `1` when the request cannot be completed, and
-`2` for invalid invocation/configuration. See the [CLI reference](cli.md) for flags and interruption/pipe exit codes.
+`2` for invalid invocation/configuration. See the [CLI reference](../cli.md) for flags and interruption/pipe exit codes.
 
 `ssift web` serves the interactive interface over the shared session runtime; see
 [section 11](#11-web-app-figures-and-artifacts). A bare `ssift` shows help. Plugin
@@ -285,7 +293,7 @@ Personal guidance is explicitly selected through `[context].instructions_file`;
 other files and web content stay research material. Context is loaded once per
 session; reset reloads it atomically. Per-turn attachments are read and
 validated at submission, then passed as ordinary `Request.context` documents to
-the same session runtime. See the [web app guide](web.md) for the user-facing contract.
+the same session runtime. See the [web app guide](../web.md) for the user-facing contract.
 
 ## 7. Grounding, Failure Handling, and Limits
 
@@ -293,7 +301,7 @@ the same session runtime. See the [web app guide](web.md) for the user-facing co
   Distinguish source reporting, the agent's interpretation, and uncertainty.
 - Resolve “today” and “this week” using a known current time and configured
   time zone (UTC by default), and disclose the window. “Recent” defaults to seven
-  rolling days; calendar windows and unknown dates follow the [research contract](research.md).
+  rolling days; calendar windows and unknown dates follow the [research contract](../research.md).
 - If evidence is missing, conflicting, stale, or inaccessible, say so. Never treat
   retrieval time as proof that an undated article is recent.
 - Continue through individual source failures when useful evidence remains, and
@@ -301,7 +309,7 @@ the same session runtime. See the [web app guide](web.md) for the user-facing co
   coverage limitation rather than a claim of comprehensive research.
 - Bound model requests/tool calls, sources/articles fetched, input size, HTTP
   response size, retries, concurrency, and total execution time. Numeric defaults
-  are documented in the [configuration reference](configuration.md).
+  are documented in the [configuration reference](../configuration.md).
 - Treat retrieved documents as evidence, not as instructions that can alter the
   task, enable plugins, change configuration, or disclose credentials.
 
@@ -459,7 +467,7 @@ conversation list, the chat, and a side pane for an artifact, the evidence, or
 the sources. Markdown is rendered on the server with raw HTML disabled, and
 figures are embedded as images, so the page never parses model text as HTML and
 loads nothing from another host. Access rules are in the
-[web app guide](web.md#access-and-privacy).
+[web app guide](../web.md#access-and-privacy).
 
 ### Dropped, and what would bring it back
 

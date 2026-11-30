@@ -1,4 +1,4 @@
-"""CLI contracts for files/stdin, output streams, formats, and exit statuses."""
+"""CLI contracts for output streams, formats, and exit statuses."""
 
 import io
 import json
@@ -26,10 +26,8 @@ def invoke(monkeypatch):
 def fake_run(monkeypatch):
     calls = []
 
-    def run(self, request, *, files, stdin, artifacts=False):
-        calls.append(
-            (self.settings, request, files, stdin.read() if stdin is not None else None)
-        )
+    def run(self, request, *, artifacts=False):
+        calls.append((self.settings, request))
         return Result(
             answer="# Summary\n\n**Hello** world.",
             model="example/test",
@@ -45,23 +43,16 @@ def fake_run(monkeypatch):
     return calls
 
 
-def test_pipes_files_and_clean_output(invoke, fake_run, capsys):
-    invoke(
-        "ask",
-        "summarize",
-        "--file",
-        "one.md",
-        "--file",
-        "two.md",
-        stdin=b"piped context",
-    )
+def test_clean_output_and_no_file_option(invoke, fake_run, capsys):
+    invoke("ask", "summarize", stdin=b"piped text is not read")
     out = capsys.readouterr()
     assert out.err == ""
     assert out.out == "# Summary\n\n**Hello** world.\n\nNote: No retrieval.\n"
-    _, request, files, stdin = fake_run[0]
+    _, request = fake_run[0]
     assert request.prompt == "summarize"
-    assert [p.name for p in files] == ["one.md", "two.md"]
-    assert stdin == b"piped context"
+    # Attached files were removed with the general assistant.
+    with pytest.raises(SystemExit):
+        invoke("ask", "summarize", "--file", "one.md")
 
 
 def test_plain_output(invoke, fake_run, capsys):
@@ -104,16 +95,6 @@ def test_provider_failure(invoke, fake_run, monkeypatch, capsys):
     assert out.err == "ssift: Service unavailable.\n"
 
 
-def test_terminal_stdin_is_not_read(fake_run, monkeypatch):
-    class Terminal:
-        def isatty(self):
-            return True
-
-    monkeypatch.setattr(sys, "stdin", Terminal())
-    cli.ask("task")
-    assert fake_run[0][3] is None
-
-
 def test_keyboard_interrupt(invoke, fake_run, monkeypatch, capsys):
     def interrupt(*args, **kwargs):
         raise KeyboardInterrupt
@@ -139,7 +120,7 @@ def test_help_version_and_missing_key_subprocess(monkeypatch, tmp_path):
     for args, expected in [
         (["--help"], "ask"),
         (["--version"], "0."),
-        (["ask", "--help"], "--file"),
+        (["ask", "--help"], "--artifact"),
     ]:
         result = subprocess.run(
             [sys.executable, "-m", "sourcesift", *args],
@@ -175,7 +156,7 @@ def test_help_version_and_missing_key_subprocess(monkeypatch, tmp_path):
     assert "Traceback" not in result.stderr
 
 
-def test_cli_uses_shared_context_and_model(invoke, monkeypatch, tmp_path, capsys):
+def test_cli_uses_the_selected_model(invoke, monkeypatch, tmp_path, capsys):
     import json
     from contextlib import asynccontextmanager
 
@@ -210,10 +191,7 @@ def test_cli_uses_shared_context_and_model(invoke, monkeypatch, tmp_path, capsys
     monkeypatch.setenv("SOURCESIFT_MODEL", "example/environment")
     monkeypatch.delenv("SOURCESIFT_REASONING_EFFORT", raising=False)
     config = tmp_path / "config.toml"
-    config.write_text('[context]\nfiles=["profile.md"]', encoding="utf-8")
-    (tmp_path / "profile.md").write_text("background", encoding="utf-8")
-    report = tmp_path / "report.md"
-    report.write_text("report", encoding="utf-8")
+    config.write_text("", encoding="utf-8")
     invoke(
         "ask",
         "task",
@@ -223,15 +201,8 @@ def test_cli_uses_shared_context_and_model(invoke, monkeypatch, tmp_path, capsys
         "example/override",
         "--reasoning-effort",
         "medium",
-        "--file",
-        str(report),
-        stdin=b"piped",
     )
-    assert [d["text"] for d in captured[0]["context"]] == [
-        "background",
-        "report",
-        "piped",
-    ]
+    assert captured[0]["task"] == "task" and "context" not in captured[0]
     output = capsys.readouterr()
     assert output.out.startswith("Combined summary\n")
     assert "No external sources" in output.out
@@ -280,7 +251,7 @@ def test_bare_nonterminal_shows_help(invoke, capsys):
 
 @pytest.mark.parametrize("debug", [False, True])
 def test_debug_prints_provider_detail_to_stderr(invoke, monkeypatch, capsys, debug):
-    def fail(self, request, *, files, stdin, artifacts=False):
+    def fail(self, request, *, artifacts=False):
         raise ModelError("Summary.", status_code=503, detail='{"raw": "body"}')
 
     monkeypatch.setattr(cli.SourceSift, "run_sync", fail)

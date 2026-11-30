@@ -7,7 +7,6 @@ per-launch token and, when the browser sends one, a matching Origin.
 """
 
 import asyncio
-import base64
 import io
 import json
 import logging
@@ -32,10 +31,8 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from sourcesift.artifacts import EXPORT_FORMATS, save_artifacts
 from sourcesift.core.application import SourceSift
 from sourcesift.core.session import Session
-from sourcesift.data import Figure
 from sourcesift.errors import InputError, SourceSiftError
 from sourcesift.export import export_artifact, export_formats
-from sourcesift.figures import render_png
 from sourcesift.models import Artifact, Result, SessionEvent
 from sourcesift.sources import Source
 
@@ -44,7 +41,7 @@ MAX_BODY_BYTES = 1_048_576
 _HEADERS = {
     "Cache-Control": "no-store",
     # No inline script, no framing by other pages, and no remote content at all.
-    # Figures arrive inside the page's own HTML; rendered tables set cell alignment.
+    # Rendered tables set cell alignment inline.
     "Content-Security-Policy": "default-src 'self'; script-src 'self'; "
     "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
     "connect-src 'self'; "
@@ -52,31 +49,23 @@ _HEADERS = {
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
 }
-# Raw HTML in a model's text is never rendered, and the only images are figures.
+# Raw HTML in a model's text is never rendered, and neither are images.
 _MARKDOWN = MarkdownIt("commonmark", {"html": False}).enable("table")
 
 
 def _image(renderer: Any, tokens: Any, index: int, options: Any, env: Any) -> str:
-    """Draw a placed figure; any other image becomes its description as text."""
+    """No image is drawn: one in a model's text becomes its description."""
     token = tokens[index]
-    target = str(token.attrs.get("src", "")).strip()
-    figure = (env or {}).get("figures", {}).get(target)
-    label = escape(token.content)
-    if figure is None:
-        return f'<span class="missing-figure">{label or escape(target)}</span>'
-    data = base64.b64encode(render_png(figure)).decode()
-    return (
-        f'<img class="figure" data-figure="{escape(figure.id)}" '
-        f'alt="{escape(figure.title)}" src="data:image/png;base64,{data}">'
-    )
+    label = escape(token.content) or escape(str(token.attrs.get("src", "")).strip())
+    return f'<span class="missing-figure">{label}</span>'
 
 
 _MARKDOWN.add_render_rule("image", _image)
 
 
-def render_markdown(text: str, figures: Iterable[Figure] = ()) -> str:
-    """Model Markdown as HTML: raw HTML escaped, and only known figures drawn."""
-    return _MARKDOWN.render(text, {"figures": {item.id: item for item in figures}})
+def render_markdown(text: str) -> str:
+    """Model Markdown as HTML: raw HTML escaped and no images."""
+    return _MARKDOWN.render(text)
 
 
 class Guard:
@@ -126,14 +115,14 @@ def _turn(prompt: str, result: Result) -> dict[str, Any]:
     return {
         "prompt": prompt,
         "result": result.model_dump(mode="json"),
-        "answer_html": render_markdown(result.answer, result.figures),
+        "answer_html": render_markdown(result.answer),
     }
 
 
 def source_kind(source: Source) -> str:
     """How a source is read, in the words the catalog documentation uses."""
     if "query" in source.capabilities:
-        return "live data"
+        return "paper search"
     return "feed and articles" if "article" in source.capabilities else "feed only"
 
 
@@ -156,9 +145,7 @@ def _artifacts(session: Session) -> list[dict[str, Any]]:
     """Each artifact as it is now, with the versions a revision replaced."""
 
     def shown(item: Artifact) -> dict[str, Any]:
-        return item.model_dump(mode="json") | {
-            "html": render_markdown(item.markdown, session.figures)
-        }
+        return item.model_dump(mode="json") | {"html": render_markdown(item.markdown)}
 
     return [
         shown(item)
@@ -174,12 +161,10 @@ class Api:
         self,
         core: SourceSift,
         *,
-        files: Iterable[str] = (),
         save: bool | None = None,
         resume: bool = False,
     ) -> None:
         self.core = core
-        self.files = tuple(files)
         self.saving = core.settings.sessions.save if save is None else save
         self.resume = resume
         # Open conversations by the key the page uses: a saved conversation's ID,
@@ -262,7 +247,7 @@ class Api:
         if latest and self.core.conversations():
             session = self.core.session(save=True, resume=True)
         else:
-            session = self.core.session(files=self.files, save=self.saving)
+            session = self.core.session(save=self.saving)
         key = session.id or secrets.token_urlsafe(12)
         self._open(key, session)
         return JSONResponse(self._describe(key, session))
@@ -302,7 +287,7 @@ class Api:
             if event.kind == "draft":
                 # Send the whole draft rendered, so the page never parses Markdown.
                 draft.append(event.text)
-                html = render_markdown("".join(draft), session.figures)
+                html = render_markdown("".join(draft))
                 queue.put_nowait({"event": "draft", "html": html})
             elif event.kind == "reset":
                 draft.clear()
@@ -372,8 +357,8 @@ class Api:
         return JSONResponse({"id": artifact.id, "artifacts": _artifacts(session)})
 
     async def download(self, request: Request) -> Response:
-        """An artifact as a file: its Quarto source, a zip with its figures and
-        references, or an export that Quarto renders."""
+        """An artifact as a file: its Quarto source, a zip with its references,
+        or an export that Quarto renders."""
         session = self._session(request)
         wanted = request.path_params["artifact"]
         artifact = next((a for a in session.artifacts if a.id == wanted), None)
@@ -386,9 +371,7 @@ class Api:
         def build() -> tuple[str, bytes]:
             # A private copy holding only this artifact, removed afterwards.
             with tempfile.TemporaryDirectory(prefix="sourcesift-") as folder:
-                (path,) = save_artifacts(
-                    folder, [artifact], session.evidence, session.figures
-                )
+                (path,) = save_artifacts(folder, [artifact], session.evidence)
                 if kind == "qmd":
                     return path.name, path.read_bytes()
                 if kind == "zip":
@@ -418,12 +401,11 @@ def create_app(
     *,
     token: str,
     hosts: Iterable[str],
-    files_: Iterable[str] = (),
     save: bool | None = None,
     resume: bool = False,
 ) -> Starlette:
     """Build the ASGI application for one launch."""
-    api = Api(core, files=files_, save=save, resume=resume)
+    api = Api(core, save=save, resume=resume)
     static = files("sourcesift.web") / "static"
     one = "/api/sessions/{id}"
     return Starlette(

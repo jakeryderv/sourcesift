@@ -1,6 +1,6 @@
 """Conversations shared by the web app and Python clients; in memory unless saved."""
 
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable
 from copy import deepcopy
 from pathlib import Path
 
@@ -10,6 +10,7 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter
 from sourcesift.agents.runtime import (
     ConversationState,
     EventHandler,
+    check_prompt,
     run_agent,
     validate_model_access,
 )
@@ -20,15 +21,11 @@ from sourcesift.artifacts import (
     save_artifacts,
     title_from,
 )
-from sourcesift.core.config import ContextSettings, Settings
-from sourcesift.core.context import prepare_request
+from sourcesift.core.config import Settings
 from sourcesift.core.store import SavedConversation, SavedTurn, SessionStore
-from sourcesift.data import Figure
 from sourcesift.errors import InputError
-from sourcesift.extend import Toolkit
 from sourcesift.models import (
     Artifact,
-    ContextDocument,
     Reference,
     Request,
     Result,
@@ -42,8 +39,8 @@ from sourcesift.sources import Source, SourceRegistry
 class Session:
     """One bounded conversation. Failed/cancelled turns never commit.
 
-    Create with ``app.session()``. Settings, sources, and configured context are
-    snapshotted. ``reset()`` reloads context files and clears completed turns.
+    Create with ``app.session()``. Settings and sources are snapshotted.
+    ``reset()`` clears completed turns.
     Only one turn may run at a time; cancel its asyncio task to interrupt it.
 
     A conversation stays in memory unless created with ``save=True``; it is then
@@ -57,21 +54,13 @@ class Session:
         settings: Settings,
         registry: SourceRegistry,
         *,
-        toolkit: Toolkit | None = None,
-        files: Sequence[str | Path] = (),
         save: bool = False,
         resume: bool | str = False,
         news: Callable[[], Awaitable[News]] | None = None,
     ) -> None:
-        if resume and files:
-            raise InputError(
-                "A continued conversation keeps its original context; attach files "
-                "in a message instead."
-            )
         self.settings = settings
         # The catalog is fixed; ``registry`` is the part enabled for this conversation.
         self._catalog = registry
-        self._toolkit = toolkit
         self._news = news
         self.registry = registry
         self._store = (
@@ -82,11 +71,9 @@ class Session:
         self._title = ""
         # Why the latest completed turn could not be saved, if it could not.
         self.save_error: str | None = None
-        self._files = tuple(Path(path).expanduser().resolve() for path in files)
         self._busy = False
         self._state = ConversationState()
         self._turns: list[tuple[str, Result]] = []
-        self._context: tuple[ContextDocument, ...] = ()
         self._cache = PageCache(settings.limits.feed_cache_seconds)
         self.reset()
         if resume:
@@ -96,11 +83,6 @@ class Session:
     def busy(self) -> bool:
         """Whether a turn is active (including cleanup after cancellation)."""
         return self._busy
-
-    @property
-    def context(self) -> tuple[ContextDocument, ...]:
-        """The loaded context snapshot, including explicit personal guidance."""
-        return self._context
 
     @property
     def turns(self) -> tuple[tuple[str, Result], ...]:
@@ -115,11 +97,6 @@ class Session:
             Reference.model_validate(item.model_dump(exclude={"text"}))
             for item in items
         )
-
-    @property
-    def figures(self) -> tuple[Figure, ...]:
-        """Every figure made in this conversation, in ID order."""
-        return tuple(self._state.figures.values())
 
     @property
     def artifacts(self) -> tuple[Artifact, ...]:
@@ -150,7 +127,7 @@ class Session:
         """Turn a completed answer into an artifact and return it.
 
         ``turn`` indexes ``turns``; the default is the latest. The artifact keeps
-        the answer's citations and figures and can be revised in later turns.
+        the answer's citations and can be revised in later turns.
         """
         if self.busy:
             raise InputError("Finish or cancel the active turn first.")
@@ -171,7 +148,7 @@ class Session:
         return artifact
 
     def save_artifacts(self, directory: str | Path | None = None) -> list[Path]:
-        """Write every artifact, with its references and figures, into a folder.
+        """Write every artifact, with its references, into a folder.
 
         ``directory`` defaults to a saved conversation's own ``artifacts_path``,
         or to a new folder in the artifacts directory for one kept in memory.
@@ -187,7 +164,7 @@ class Session:
                 self.settings.artifacts.directory, self.artifacts[0].title
             )
         )
-        return save_artifacts(folder, self.artifacts, self.evidence, self.figures)
+        return save_artifacts(folder, self.artifacts, self.evidence)
 
     @property
     def id(self) -> str | None:
@@ -228,7 +205,7 @@ class Session:
         conversation_id = conversation_id or self._store.latest()
         if conversation_id is None:
             raise InputError("There is no saved conversation to continue.")
-        # Generous bound: the state budget plus results and context snapshots.
+        # Generous bound: the state budget plus each turn's result.
         saved = self._store.read(
             conversation_id, 8 * self.settings.limits.max_session_bytes
         )
@@ -243,7 +220,6 @@ class Session:
             {item.url: item for item in saved.evidence},
             saved.next_id,
             saved.limitations,
-            figures={item.id: item for item in saved.figures},
             artifacts={item.id: item for item in saved.artifacts},
         )
         if state.size_bytes() > self.settings.limits.max_session_bytes:
@@ -252,7 +228,6 @@ class Session:
             )
         self._state = state
         self._turns = [(turn.prompt, turn.result) for turn in saved.turns]
-        self._context = saved.context
         self._title = saved.title
         self._id = conversation_id
         self._saved = True
@@ -270,7 +245,6 @@ class Session:
                     self._state.messages, mode="json"
                 ),
                 evidence=tuple(self._state.evidence.values()),
-                figures=tuple(self._state.figures.values()),
                 artifacts=tuple(self._state.artifacts.values()),
                 next_id=self._state.next_id,
                 limitations=self._state.limitations,
@@ -278,7 +252,6 @@ class Session:
                     SavedTurn(prompt=prompt, result=result)
                     for prompt, result in self._turns
                 ),
-                context=self._context,
             ),
             touch=touch,
         )
@@ -289,7 +262,6 @@ class Session:
                 self._store.folder(self._id) / "artifacts",
                 self.artifacts,
                 self.evidence,
-                self.figures,
             )
 
     @property
@@ -302,7 +274,7 @@ class Session:
         """Limit later turns to these catalog sources; ``reset()`` restores all.
 
         Evidence already retrieved stays citable. An empty selection leaves only
-        supplied documents and URLs given in a prompt.
+        URLs given in a prompt.
         """
         if self.busy:
             raise InputError(
@@ -316,13 +288,9 @@ class Session:
         )
 
     def reset(self) -> None:
-        """Start fresh and reload files; a read error preserves the old session."""
+        """Start a fresh conversation with every catalog source enabled."""
         if self.busy:
             raise InputError("Cancel the active turn before starting a new session.")
-        context = prepare_request(
-            Request(prompt="Initialize session"), self.settings, files=self._files
-        ).context
-        self._context = context
         self._state = ConversationState()
         self._turns.clear()
         self._cache.clear()
@@ -336,7 +304,6 @@ class Session:
         self,
         request: str | Request,
         *,
-        files: Sequence[str | Path] = (),
         on_event: EventHandler | None = None,
     ) -> Result:
         """Run a follow-up; optional synchronous callback receives provisional events.
@@ -358,29 +325,17 @@ class Session:
             except ValidationError:
                 raise InputError("Provide a nonempty prompt.") from None
             validate_model_access(self.settings)
-            # Context is attached once to history, remaining stable until reset.
-            parsed = parsed.model_copy(
-                update={
-                    "context": (self.context if not self._turns else ())
-                    + parsed.context
-                }
-            )
-            prepared = prepare_request(
-                parsed,
-                self.settings.model_copy(update={"context": ContextSettings()}),
-                files=files,
-            )
+            check_prompt(parsed.prompt, self.settings)
             candidate = deepcopy(self._state)
             if on_event:
                 on_event(SessionEvent(kind="status", text="Thinking…"))
             result = await run_agent(
-                prepared,
+                parsed,
                 self.settings,
                 self.registry,
                 state=candidate,
                 on_event=on_event,
                 cache=self._cache,
-                toolkit=self._toolkit,
                 news=self._news,
             )
             self._state = candidate

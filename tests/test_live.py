@@ -15,16 +15,13 @@ pytestmark = [
 ]
 
 
-def test_live_document_summary():
+def test_live_answer_without_retrieval():
     if not os.environ.get("OPENROUTER_API_KEY"):
         pytest.fail("Set OPENROUTER_API_KEY before opting into the live check.")
     if not os.environ.get("SOURCESIFT_MODEL"):
         pytest.fail("Set SOURCESIFT_MODEL to the model being evaluated.")
-    from sourcesift import ContextDocument, Request
-
     settings = load_settings(
         overrides={
-            "context": {"files": [], "instructions_file": None},
             "limits": {
                 "max_input_bytes": 4096,
                 "max_output_tokens": 2048,
@@ -33,15 +30,9 @@ def test_live_document_summary():
         }
     )
     result = SourceSift(settings).run_sync(
-        Request(
-            prompt="What is the project name and how many checks passed? Answer in one sentence.",
-            context=(
-                ContextDocument(
-                    name="synthetic-note",
-                    text="Project Cedar completed all seven checks on its sample documents.",
-                ),
-            ),
-        )
+        "Project Cedar completed all seven checks on its sample documents. "
+        "From that sentence alone, with no retrieval: what is the project name "
+        "and how many checks passed? Answer in one sentence."
     )
     assert "cedar" in result.answer.lower()
     assert "seven" in result.answer.lower() or "7" in result.answer

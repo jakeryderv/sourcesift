@@ -45,7 +45,7 @@ def install_model(monkeypatch):
     return install
 
 
-def test_sync_async_context_and_usage(settings, install_model, tmp_path):
+def test_sync_async_and_usage(settings, install_model):
     calls = []
 
     def respond(messages, info):
@@ -53,11 +53,9 @@ def test_sync_async_context_and_usage(settings, install_model, tmp_path):
         return ModelResponse(parts=[TextPart("Document summary")])
 
     install_model(respond)
-    path = tmp_path / "report.md"
-    path.write_text("Document contents", encoding="utf-8")
     app = SourceSift(settings)
-    first = app.run_sync("summarize", files=[path])
-    second = asyncio.run(app.run("summarize", files=[path]))
+    first = app.run_sync("summarize")
+    second = asyncio.run(app.run("summarize"))
     assert first.answer == second.answer == "Document summary"
     assert first.usage.requests == 1
     assert first.usage.input_tokens > 0
@@ -73,16 +71,14 @@ def test_sync_async_context_and_usage(settings, install_model, tmp_path):
         assert len(prompts) == 1
         payload = json.loads(prompts[0])
         assert payload["task"] == "summarize"
-        assert payload["context"][0]["text"] == "Document contents"
+        assert "context" not in payload and "figures" not in payload
         assert "private-key" not in str(messages)
-        assert "no retrieval" in info.instructions
+        assert "never answer news from" in info.instructions
         assert {tool.name for tool in info.function_tools} == {
             "research",
-            "query_source",
+            "search_papers",
             "science_news",
             "read_article",
-            "make_figure",
-            "read_table",
         }
 
 

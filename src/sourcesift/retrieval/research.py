@@ -3,25 +3,20 @@
 import hashlib
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
 from sourcesift.artifacts import (
     CITATION,
-    FIGURE,
     MAX_ARTIFACTS,
     artifact_problem,
     citations_in,
 )
-from sourcesift.builtin import builtin_toolkit
 from sourcesift.core.config import Settings
-from sourcesift.data import Figure, FigureKind, Table, shape
-from sourcesift.extend import FetchContext, Toolkit
-from sourcesift.figures import check_figure
+from sourcesift.literature import LiteratureParams, search_papers
 from sourcesift.models import Artifact, Evidence, Reference, ResearchWindow
 from sourcesift.news import News, story_words
 from sourcesift.retrieval.http import Fetcher, Page, PageCache
@@ -35,8 +30,6 @@ from sourcesift.retrieval.urls import RetrievalError, hostname, normalize_url
 from sourcesift.sources import Source, SourceRegistry
 
 WindowName = Literal["recent", "today", "this_week", "any"]
-MAX_CONVERSATION_FIGURES = 48
-MAX_READ_ROWS = 60
 MAX_NEWS_STORIES = 8
 _REPORTS_PER_STORY = 4
 
@@ -54,15 +47,6 @@ def make_window(label: WindowName, settings: Settings, now: datetime) -> Researc
     return ResearchWindow(
         label=label, timezone=settings.sources.timezone, start=start, end=now
     )
-
-
-@dataclass(frozen=True)
-class Dataset:
-    """Tables one data source query returned, tied to the evidence it produced."""
-
-    source_id: str
-    tables: tuple[Table, ...]
-    evidence_ids: tuple[str, ...]
 
 
 def _problems(exc: ValidationError) -> str:
@@ -98,9 +82,6 @@ class Research:
         previous: dict[str, Evidence] | None = None,
         next_id: int = 1,
         cache: PageCache | None = None,
-        toolkit: Toolkit | None = None,
-        datasets: dict[str, Dataset] | None = None,
-        figures: dict[str, Figure] | None = None,
         artifacts: dict[str, Artifact] | None = None,
         news: Callable[[], Awaitable[News]] | None = None,
     ) -> None:
@@ -108,12 +89,6 @@ class Research:
         self.registry = registry
         # Reads the application's grouped science news; None when there is none.
         self.news = news
-        self.toolkit = toolkit if toolkit is not None else builtin_toolkit()
-        # Evidence ID -> the data returned with it, including earlier turns'.
-        self.datasets = dict(datasets or {})
-        # Figure ID -> figure, including earlier turns'; ``made`` is this run's.
-        self.figures = dict(figures or {})
-        self.made: list[str] = []
         # Artifact ID -> artifact, including earlier turns'; ``written`` is this run's.
         self.artifacts = dict(artifacts or {})
         self.written: list[str] = []
@@ -126,6 +101,8 @@ class Research:
         # selected sources but do not count against the source limit, because
         # the application's news desk read them, not this request.
         self.scanned: list[str] = []
+        # Likewise the paper search, once it has been used.
+        self.searched: list[str] = []
         self._notes: list[str] = []
         self.evidence: dict[str, Evidence] = {}
         self.previous = dict(previous or {})
@@ -198,19 +175,7 @@ class Research:
         }
         if earlier:
             reply["unchanged_evidence_ids"] = earlier
-        if tables := self.chartable():
-            reply["chartable"] = tables
         return reply
-
-    def chartable(self) -> list[dict[str, object]]:
-        """The tables that make_figure and read_table can use, by evidence ID."""
-        return [
-            {
-                "evidence_id": data.evidence_ids[0],
-                "tables": [table.describe() for table in data.tables],
-            }
-            for data in {id(d): d for d in self.datasets.values()}.values()
-        ]
 
     async def research(
         self,
@@ -280,88 +245,69 @@ class Research:
             self.note("Article limit reached; coverage is partial.")
         return self._reply()
 
-    async def query_source(
+    async def search_papers(
         self,
-        source_id: str,
-        params: dict[str, Any] | None = None,
-        window: WindowName = "recent",
+        query: str,
+        kind: Literal["any", "reviews"] = "any",
+        order: Literal["relevance", "most_cited", "newest"] = "relevance",
+        since_year: int | None = None,
     ) -> dict[str, object]:
-        """Query one catalog source whose capabilities include "query".
+        """Search research papers in Europe PMC and arXiv.
 
-        These sources return live data instead of a feed. Pass params as an object
-        matching the source's params schema in the catalog. Use window as for
-        research; a window or named-publication constraint already set in this
-        request stays in force. Returned records are evidence to cite like any
-        other, and "chartable" lists the tables make_figure can draw.
+        query is a few subject words as a researcher would write them, or the
+        title or DOI of one paper to look it up. kind "reviews" keeps reviews,
+        systematic reviews, and meta-analyses. order "most_cited" finds
+        established work and "newest" the latest. since_year leaves out older
+        papers. Each paper found is evidence to cite, read by its abstract
+        only. Papers are kept whatever the request's date window, and a request
+        limited to named publications may still search them.
         """
         self.attempted = True
         if self.window is None:
-            self.window = make_window(window, self.settings, self.now)
+            self.window = make_window("recent", self.settings, self.now)
             self.only = ()
-        source = self.registry.resolve(source_id)
-        data_source = self.toolkit.sources.get(source.id) if source else None
-        if source is None or data_source is None:
-            self.note("A queried source is unknown, disabled, or not queryable.")
-            return self._reply()
-        only = [self.registry.resolve(name) for name in self.only or ()]
-        if (
-            self.only
-            and not data_source.literature
-            and source.id not in {s.id for s in only if s is not None}
-        ):
-            self.note("A source outside the requested publications was skipped.")
+        source = self.registry.resolve("literature")
+        if source is None:
+            self.note("The research literature is switched off for this conversation.")
             return self._reply()
         try:
-            parsed = data_source.params.model_validate(params or {})
+            params = LiteratureParams(
+                query=query, kind=kind, order=order, since_year=since_year
+            )
         except ValidationError as exc:
             # Returned to the model to correct, not recorded as a coverage gap.
-            return self._reply() | {
-                "error": f"Invalid params for {source.id}: {_problems(exc)}"
-            }
-        if source.id not in self.selected:
-            if len(self.selected) >= self.settings.limits.max_sources:
-                self.note("Source limit reached; coverage is partial.")
-                return self._reply()
-            self.selected.append(source.id)
-        limit = self.settings.limits.max_items_per_source
+            return self._reply() | {"error": f"Invalid search: {_problems(exc)}"}
+        if source.id not in self.searched:
+            self.searched.append(source.id)
+
+        async def get(url: str) -> Page:
+            # The indexes document these addresses for programs to call, while
+            # their robots rules, written for crawlers, disallow them.
+            return await self.fetcher.get(url, robots=False)
+
         try:
-            result = await data_source.fetch(
-                parsed,
-                FetchContext(
-                    data_source.bounded(self.fetcher.get),
-                    self.now,
-                    self.window.start,
-                    limit,
-                ),
+            papers, problems = await search_papers(
+                params, get, self.settings.limits.max_items_per_source
             )
-            if not result.evidence:
-                self.note(f"{source.name}: the query returned no records.")
-            for problem in result.notes:
-                self.note(f"{source.name}: {problem}")
-            ids = []
-            for record in list(result.evidence)[:limit]:
-                item = ParsedItem(
-                    record.title,
-                    record.url,
-                    record.text,
-                    record.author,
-                    record.published_at,
-                )
-                if self._add(
-                    item,
-                    record.page,
-                    source.id,
-                    record.kind,
-                    publisher=record.publisher,
-                    limitations=record.limitations,
-                ):
-                    ids.append(self.evidence[item.url].id)
-            tables = tuple(t for t in result.tables if isinstance(t, Table))
-            if ids and tables:
-                dataset = Dataset(source.id, tables, tuple(ids))
-                self.datasets.update(dict.fromkeys(ids, dataset))
         except RetrievalError as exc:
             self.note(f"{source.name}: {exc}")
+            return self._reply()
+        if not papers:
+            self.note(f"{source.name}: the search returned no papers.")
+        for problem in problems:
+            self.note(f"{source.name}: {problem}")
+        for paper in papers:
+            item = ParsedItem(
+                paper.title, paper.url, paper.text, paper.author, paper.published_at
+            )
+            self._add(
+                item,
+                paper.page,
+                source.id,
+                "paper",
+                publisher=paper.publisher,
+                limitations=paper.limitations,
+            )
         return self._reply()
 
     async def science_news(self, topic: str = "") -> dict[str, object]:
@@ -457,180 +403,14 @@ class Research:
             self.note(f"Science news: {problem}")
         return self._reply() | {"stories": stories}
 
-    async def make_figure(
-        self,
-        evidence_id: str,
-        kind: FigureKind,
-        x: str,
-        y: list[str],
-        table: str = "",
-        series: str = "",
-        title: str = "",
-        log_scale: bool = False,
-        period: str = "",
-        combine: str = "last",
-        since: str = "",
-        top: int = 0,
-    ) -> dict[str, object]:
-        """Draw a chart from a table returned by query_source.
-
-        Pass an evidence_id listed under "chartable" and name columns exactly as
-        listed there. kind is line or area (numbers over a time or number
-        column), bar or stacked_bar (numbers across categories), scatter (how two
-        numbers relate), or donut (parts of a whole, a dozen rows at most). x is
-        the horizontal axis column (for donut, the column naming each part); y
-        lists one to eight numeric columns, one series each. series optionally
-        names a text column that splits a single y column into one series per
-        value. When the evidence has several tables, pass the table's name. The
-        application draws the chart from the retrieved rows: values cannot be
-        passed in. To chart fewer or summarized rows, pass period (day, week,
-        month, quarter, year) with combine (last, first, mean, sum, min, max) for
-        one point per period, since (an ISO date) to start later, or top to keep
-        the N largest rows. The reply gives the figure's ID and the Markdown that
-        places it.
-        """
-        key = evidence_id.strip().strip("[]")
-        dataset = self.datasets.get(key)
-        if dataset is None:
-            return {
-                "error": "No table is attached to that evidence. Only evidence listed "
-                "under chartable, from query_source in this conversation, can be drawn."
-            }
-        wanted = " ".join(table.split()).casefold()
-        candidates = [
-            t for t in dataset.tables if not wanted or t.name.casefold() == wanted
-        ]
-        if not candidates:
-            names = "; ".join(t.name for t in dataset.tables)
-            return {"error": f"No table has that name. Tables: {names}."}
-        number = 1 + max((int(name[1:]) for name in self.figures), default=0)
-        # Without a table name, the first table the columns fit is drawn.
-        figure = None
-        problem = "That chart could not be drawn from this data."
-        for candidate in candidates:
-            try:
-                if period or since or top:
-                    candidate = shape(
-                        candidate,
-                        columns=tuple(
-                            dict.fromkeys([x, *y, *([series] if series else [])])
-                        ),
-                        period=period,
-                        combine=combine,
-                        since=since,
-                        top=top,
-                    )
-                figure = Figure(
-                    id=f"F{number}",
-                    title=" ".join(title.split())[:120] or candidate.name,
-                    kind=kind,
-                    x=x,
-                    y=tuple(y),
-                    series=series,
-                    log_scale=log_scale,
-                    source_id=dataset.source_id,
-                    evidence_ids=dataset.evidence_ids,
-                    table=candidate,
-                )
-                check_figure(figure)
-            except ValidationError as exc:
-                figure, problem = None, f"Invalid chart: {_problems(exc)}"
-            except ValueError as exc:
-                figure, problem = None, " ".join(str(exc).split())[:300] or problem
-            else:
-                break
-        if figure is None:
-            return {"error": problem}
-        recipe = figure.model_dump(exclude={"id"})
-        for existing in self.figures.values():
-            if existing.model_dump(exclude={"id"}) == recipe:
-                return self._placed(existing)
-        if len(self.made) >= self.settings.limits.max_figures:
-            return {"error": "The limit on figures for one answer was reached."}
-        if len(self.figures) >= MAX_CONVERSATION_FIGURES:
-            return {"error": "This conversation has reached its limit on figures."}
-        self.figures[figure.id] = figure
-        self.made.append(figure.id)
-        return self._placed(figure)
-
-    async def read_table(
-        self,
-        evidence_id: str,
-        table: str = "",
-        columns: list[str] = [],  # noqa: B006 - a tool schema default, never mutated
-        period: str = "",
-        combine: str = "last",
-        since: str = "",
-        top: int = 0,
-    ) -> dict[str, object]:
-        """Read rows of a table returned by query_source, to quote or tabulate them.
-
-        Pass an evidence_id listed under "chartable". columns names the columns
-        wanted (all when empty). A reply holds at most 60 rows, so narrow a long
-        table first: period (day, week, month, quarter, year) with combine
-        (last, first, mean, sum, min, max) gives one row per period, since (an
-        ISO date) starts later, and top keeps the N largest rows. Cite the
-        values with the reply's "cite". Use make_figure, not this, for a chart.
-        """
-        key = evidence_id.strip().strip("[]")
-        dataset = self.datasets.get(key)
-        if dataset is None:
-            return {
-                "error": "No table is attached to that evidence. Only evidence listed "
-                "under chartable, from query_source in this conversation, can be read."
-            }
-        wanted = " ".join(table.split()).casefold()
-        candidates = [
-            t for t in dataset.tables if not wanted or t.name.casefold() == wanted
-        ]
-        if not candidates:
-            names = "; ".join(t.name for t in dataset.tables)
-            return {"error": f"No table has that name. Tables: {names}."}
-        problem = "That table could not be read."
-        for candidate in candidates:
-            try:
-                shaped = shape(
-                    candidate,
-                    columns=tuple(columns),
-                    period=period,
-                    combine=combine,
-                    since=since,
-                    top=top,
-                )
-            except ValueError as exc:
-                problem = " ".join(str(exc).split())[:300] or problem
-                continue
-            reply: dict[str, object] = shaped.describe() | {
-                "rows": [list(row) for row in shaped.rows[:MAX_READ_ROWS]],
-                "total_rows": len(shaped.rows),
-                "cite": f"[{dataset.evidence_ids[0]}]",
-            }
-            if len(shaped.rows) > MAX_READ_ROWS:
-                reply["note"] = (
-                    f"Only the first {MAX_READ_ROWS} of {len(shaped.rows)} rows are "
-                    "shown; narrow with period, since, top, or columns."
-                )
-            return reply
-        return {"error": problem}
-
-    @staticmethod
-    def _placed(figure: Figure) -> dict[str, object]:
-        return {
-            "figure": figure.id,
-            "title": figure.title,
-            "place": f"![{figure.title}]({figure.id})",
-            "cite": f"[{figure.evidence_ids[0]}]",
-        }
-
     async def write_artifact(
         self, title: str, markdown: str, artifact_id: str = ""
     ) -> dict[str, object]:
         """Write or revise an artifact: a document the user keeps and can export.
 
         markdown is the whole document: headings and prose in plain Markdown,
-        [S1] citations for every external claim, and figures placed on their own
-        line as ![Title](F1). Do not write a title heading, a YAML header, a
-        reference list, code that runs, HTML, or images other than figures; the
+        [S1] citations for every external claim. Do not write a title heading,
+        a YAML header, a reference list, code that runs, HTML, or images; the
         application adds the title, date, and references. To revise, pass the
         artifact_id of an existing artifact and the full new text.
         """
@@ -643,7 +423,6 @@ class Research:
             title,
             markdown,
             evidence_ids=(item.id for item in self.all_evidence.values()),
-            figure_ids=self.figures,
             max_chars=self.settings.limits.max_artifact_chars,
         )
         if problem:
@@ -672,19 +451,8 @@ class Research:
         return "\n".join(self.artifacts[key].markdown for key in self.written)
 
     def cited(self, answer: str) -> set[str]:
-        """Evidence the answer or this run's artifacts cite, in text or by a figure."""
-        text = answer + "\n" + self.written_text()
-        return citations_in(text) | {
-            figure.evidence_ids[0] for figure in self.figures_in(text)
-        }
-
-    def figures_in(self, text: str) -> tuple[Figure, ...]:
-        """Known figures the text places, in first-use order."""
-        ids = dict.fromkeys(FIGURE.findall(text))
-        return tuple(self.figures[key] for key in ids if key in self.figures)
-
-    def unknown_figures(self, text: str) -> set[str]:
-        return set(FIGURE.findall(text)) - set(self.figures)
+        """Evidence the answer or this run's artifacts cite."""
+        return citations_in(answer + "\n" + self.written_text())
 
     async def read_article(self, url: str) -> dict[str, object]:
         """Read a returned article link for detail, within the original constraints.
@@ -731,7 +499,7 @@ class Research:
 
     async def _source(self, source: Source) -> None:
         if "query" in source.capabilities:
-            raise RetrievalError("This source is queried with query_source.")
+            raise RetrievalError("This source is searched with search_papers.")
         if "feed" not in source.capabilities:
             raise RetrievalError("This source does not offer feed access.")
         feeds = source.feeds
@@ -912,14 +680,9 @@ class Research:
         return True
 
     def references(self, answer: str) -> tuple[Reference, ...]:
-        """Return cited references in first-citation order, never fabricated URLs.
-
-        A placed figure counts as citing the evidence its table came with.
-        """
+        """Return cited references in first-citation order, never fabricated URLs."""
         by_id = {item.id: item for item in self.all_evidence.values()}
         ids = dict.fromkeys("S" + value for value in CITATION.findall(answer))
-        for figure in self.figures_in(answer):
-            ids.setdefault(figure.evidence_ids[0])
         return tuple(
             Reference.model_validate(by_id[key].model_dump(exclude={"text"}))
             for key in ids

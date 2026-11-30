@@ -1,18 +1,15 @@
 site_name: SourceSift
 site_url: https://jakevanslyke.com/sourcesift/
-site_description: Research agent with a local web app, Python SDK, and CLI for source-aware, cited answers and artifacts
+site_description: Science news set beside the research literature, in a local web app
 repo_url: https://github.com/jakeryderv/sourcesift
 edit_uri: blob/main/docs/
 strict: true
 
 nav:
   - Overview: index.md
-  - Use cases: use-cases.md
-  - Design: design.md
-  - Roadmap: roadmap.md
   - Web app: web.md
   - Command line: cli.md
-  - Python SDK: sdk.md
+  - Python interface: sdk.md
   - Research and sources: research.md
   - Configuration: configuration.md
   - API reference: reference/index.md

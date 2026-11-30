@@ -8,10 +8,7 @@ export SOURCESIFT_MODEL=openai/gpt-6.1-sol
 export SOURCESIFT_REASONING_EFFORT=medium
 ssift ask "Check news"
 ssift ask "Check only Ars Technica for recent AI developments"
-ssift ask "Check science news relevant to my project" --file project.md
-ssift ask "Summarize this document" --file report.md
-cat report.md | ssift ask "Summarize this" > summary.md
-ssift ask "Summarize this" < report.md
+ssift ask "What does the research say about this report? https://example.com/report" > answer.md
 ```
 
 For a development checkout, prefix commands with `uv run --locked`.
@@ -22,21 +19,18 @@ For a development checkout, prefix commands with `uv run --locked`.
 
 | Option | Meaning |
 |---|---|
-| `--file`, `-f` | UTF-8 text/Markdown file; repeat for additional files |
 | `--config` | Explicit TOML configuration file |
 | `--model` | OpenRouter model ID overriding environment/config |
 | `--reasoning-effort` | Optional model-supported reasoning effort |
 | `--format markdown` | Markdown answer, the default |
 | `--format plain` | Plain-text answer without terminal styling |
-| `--json` | One JSON object: answer, references, figures, artifacts, notes, usage, and retrieval details |
+| `--json` | One JSON object: answer, references, artifacts, notes, usage, and retrieval details |
 | `--artifact` | Also save an artifact; its path is printed to stderr |
 | `--debug` | On a model failure, also print the raw provider response to stderr |
 
 The prompt is required. Put `--` before a prompt that starts with a dash.
-Configured background, explicit files, and piped stdin can be combined; see
-[configuration and limits](configuration.md). Stdin is read only when redirected,
-so an ordinary terminal call never prompts for additional input. Files and stdin
-are context for the task, not replacements for the prompt.
+Piped input is not read, and there is no option for attaching files; see
+[configuration and limits](configuration.md).
 
 Answers, cited references, date windows, and disclosed limitations go to stdout. Errors go to stderr. There are no
 progress messages in the answer stream, and output is buffered until the request
@@ -45,7 +39,7 @@ styling and may reflow text; use Markdown when preserving source formatting matt
 
 ## JSON output
 
-`--json` prints the same `Result` the [SDK](sdk.md) returns as a single JSON object,
+`--json` prints the same `Result` the [Python interface](sdk.md) returns as a single JSON object,
 so other programs can use the references without parsing text:
 
 ```sh
@@ -56,7 +50,6 @@ ssift ask "Check news" --json | jq '.references[] | {id, title, url}'
 |---|---|
 | `answer` | The answer text, with `[S1]`-style citation IDs |
 | `references` | Cited evidence: `id`, `title`, `url`, `publisher`, dates, `kind`, and per-item `limitations` |
-| `figures` | Charts the answer or an artifact places: the recipe and the rows each was drawn from |
 | `artifacts` | Documents written in this run, as Markdown with `[S1]` citations |
 | `limitations` | Notes about coverage, freshness, and retrieval gaps |
 | `selected_sources`, `window` | The catalog sources read and the date window applied |
@@ -71,7 +64,7 @@ stderr with the usual exit codes, and stdout stays empty.
 carries only the answer:
 
 ```sh
-ssift ask "Write a briefing on tech and AI this week" --artifact
+ssift ask "Write a briefing on this week's health research news" --artifact
 ```
 
 With the flag the model can write an [artifact](research.md#artifacts); if it
@@ -84,7 +77,6 @@ time and the title, holding:
 | `A1-<title>.qmd` | The document: Markdown with Quarto citations, and no code |
 | `references.json` | The cited references, as a bibliography Quarto reads |
 | `references.csl` | The citation style: `[1]` in the text and a numbered reference list |
-| `figures/F1.png`, `figures/F1.json` | Each placed chart, and the recipe and rows it was drawn from |
 
 The `.qmd` file reads as Markdown in any editor. With
 [Quarto](https://quarto.org) installed, `quarto render A1-<title>.qmd --to pdf`

@@ -79,12 +79,10 @@ async def test_nothing_is_written_unless_saving_is_requested(
 
 
 @pytest.mark.asyncio
-async def test_save_and_continue_keep_history_evidence_and_context(
+async def test_save_and_continue_keep_history_and_evidence(
     settings, research_model, tmp_path
 ):
-    notes = tmp_path / "notes.md"
-    notes.write_text("I care about libraries.", encoding="utf-8")
-    session = SourceSift(settings).session(files=[notes], save=True)
+    session = SourceSift(settings).session(save=True)
     assert session.saved_path is None
     first = await session.run("Check news")
     path = session.saved_path
@@ -97,13 +95,12 @@ async def test_save_and_continue_keep_history_evidence_and_context(
         assert stat.S_IMODE(path.parent.parent.stat().st_mode) == 0o700
     text = path.read_text(encoding="utf-8")
     assert "private-key" not in text
-    assert "I care about libraries." in text and "The council approved" in text
+    assert "The council approved" in text
     assert not list(path.parent.glob(".saving-*"))
 
     resumed = SourceSift(settings).session(resume=True)
     assert resumed.saved_path == path
     assert resumed.turns == session.turns and resumed.turns[0][1] == first
-    assert resumed.context == session.context
     assert [item.id for item in resumed.evidence] == ["S1"]
     second = await resumed.run("Say that again")
     payload, messages = research_model[-1]
@@ -161,8 +158,6 @@ def test_continue_requires_a_readable_saved_conversation(settings, tmp_path):
     app = SourceSift(settings)
     with pytest.raises(InputError, match="no saved conversation"):
         app.session(resume=True)
-    with pytest.raises(InputError, match="keeps its original context"):
-        app.session(resume=True, files=[tmp_path / "notes.md"])
     folder = tmp_path / "sessions" / "20260102-030405-0a1b2c3d"
     folder.mkdir(parents=True)
     meta = {

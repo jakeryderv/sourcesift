@@ -1,10 +1,10 @@
 """Artifacts: documents the agent writes, saved as Quarto Markdown.
 
-An artifact is Markdown with ``[S1]`` citations and figures placed by ID. The
-model writes it through one tool and has no file tool: the application checks
-the text, then writes the files itself. A saved artifact is a ``.qmd`` file with
-no executable code, a ``references.json`` bibliography built from the retrieved
-evidence, a ``references.csl`` style that numbers citations, and a ``figures`` folder of pictures with the recipe for each.
+An artifact is Markdown with ``[S1]`` citations. The model writes it through
+one tool and has no file tool: the application checks the text, then writes the
+files itself. A saved artifact is a ``.qmd`` file with no executable code, a
+``references.json`` bibliography built from the retrieved evidence, and a
+``references.csl`` style that numbers citations.
 """
 
 import json
@@ -17,17 +17,12 @@ from pathlib import Path
 
 from platformdirs import user_data_path
 
-from sourcesift.data import Figure
 from sourcesift.errors import InputError
-from sourcesift.figures import render_png
 from sourcesift.models import Artifact, Reference, Result
 
 CITATION = re.compile(r"\[S(\d+)\]")
-# A figure is placed with a Markdown image whose target is its ID: ![Title](F1)
-FIGURE = re.compile(r"!\[[^\]\n]*\]\(\s*(F[1-9]\d*)\s*\)")
 _IMAGE = re.compile(r"!\[[^\]\n]*\]\(([^)\n]*)\)")
 _CITED_RUN = re.compile(r"\[S\d+\](?:[ \t]*,?[ \t]*\[S\d+\])*")
-_PLACED = re.compile(r"(!\[[^\]\n]*\]\()\s*(F[1-9]\d*)\s*(\))")
 # Quarto and Pandoc syntax that runs code, reads files, or passes raw markup through.
 _FORBIDDEN = (
     (re.compile(r"^[ \t]*(?:`{3,}|~{3,})[ \t]*\{", re.MULTILINE), "code cells ({python}, {r}, ...)"),
@@ -93,7 +88,6 @@ def artifact_problem(
     markdown: str,
     *,
     evidence_ids: Iterable[str],
-    figure_ids: Iterable[str],
     max_chars: int,
 ) -> str | None:
     """Why this text cannot be an artifact, worded for the model; ``None`` if it can."""
@@ -111,13 +105,8 @@ def artifact_problem(
     unknown = citations_in(markdown) - set(evidence_ids)
     if unknown:
         return "Cite only existing evidence IDs; unknown: " + ", ".join(sorted(unknown))
-    known = set(figure_ids)
-    for target in _IMAGE.findall(markdown):
-        if target.strip() not in known:
-            return (
-                "The only images an artifact can contain are figures that "
-                "make_figure returned, placed as ![Title](F1)."
-            )
+    if _IMAGE.search(markdown):
+        return "An artifact cannot contain images. Write text only."
     return None
 
 
@@ -130,7 +119,7 @@ def title_from(prompt: str) -> str:
 def artifact_from_answer(
     prompt: str, result: Result, *, artifact_id: str = "A1", now: datetime | None = None
 ) -> Artifact:
-    """Turn a finished answer into an artifact, keeping its citations and figures."""
+    """Turn a finished answer into an artifact, keeping its citations."""
     text = result.answer.strip()
     title = title_from(prompt)
     heading = re.match(r"#{1,6}[ \t]+(.+?)[ \t#]*\n+(?=\S)", text)
@@ -190,9 +179,9 @@ def render_qmd(artifact: Artifact, *, references: bool = True) -> str:
     """The artifact as a Quarto document that runs no code.
 
     ``[S1]`` becomes the Quarto citation ``[@S1]``, resolved from
-    ``references.json`` beside the file, and a placed figure points at its
-    picture in ``figures/``. The header turns code execution off and stops raw
-    HTML and LaTeX from passing through to an exported file.
+    ``references.json`` beside the file. An image left in an older artifact is
+    dropped. The header turns code execution off and stops raw HTML and LaTeX
+    from passing through to an exported file.
     """
     body = artifact.markdown.strip()
     # A line of dashes could open a YAML block inside the text; this is the same rule.
@@ -203,7 +192,7 @@ def render_qmd(artifact: Artifact, *, references: bool = True) -> str:
         ),
         body,
     )
-    body = _PLACED.sub(lambda m: f"{m[1]}figures/{m[2]}.png{m[3]}", body)
+    body = _IMAGE.sub("", body)
     header = [
         "---",
         "title: " + json.dumps(artifact.title, ensure_ascii=False),
@@ -254,22 +243,18 @@ def save_artifacts(
     directory: str | Path,
     artifacts: Iterable[Artifact],
     references: Iterable[Reference],
-    figures: Iterable[Figure],
 ) -> list[Path]:
-    """Write artifacts, their bibliography, and their figures into one folder.
+    """Write artifacts and their bibliography into one folder.
 
-    The folder gets ``<ID>-<title>.qmd`` for each artifact, ``references.json``
-    for the references any of them cites with ``references.csl`` to number them, and ``figures/<ID>.png`` with
-    ``figures/<ID>.json`` (the recipe and rows) for each figure any of them
-    places. Files from an earlier call are replaced, so saving again after a
-    revision updates the folder. Returns the artifact files' paths.
+    The folder gets ``<ID>-<title>.qmd`` for each artifact and
+    ``references.json`` for the references any of them cites, with
+    ``references.csl`` to number them. Files from an earlier call are replaced,
+    so saving again after a revision updates the folder. Returns the artifact
+    files' paths.
     """
     wanted = list(artifacts)
     text = "\n".join(item.markdown for item in wanted)
     cited = citations_in(text)
-    placed = set(FIGURE.findall(text))
-    used_figures = [figure for figure in figures if figure.id in placed]
-    cited.update(figure.evidence_ids[0] for figure in used_figures)
     used = [ref for ref in references if ref.id in cited]
     try:
         folder = Path(directory).expanduser()
@@ -289,12 +274,6 @@ def save_artifacts(
             )
             _write(folder / "references.json", listing.encode())
             _write(folder / "references.csl", REFERENCE_STYLE.encode())
-        if used_figures:
-            (folder / "figures").mkdir(exist_ok=True)
-        for figure in used_figures:
-            _write(folder / "figures" / f"{figure.id}.png", render_png(figure))
-            recipe = figure.model_dump_json(indent=2)
-            _write(folder / "figures" / f"{figure.id}.json", recipe.encode())
         return paths
     except OSError:
         raise InputError(

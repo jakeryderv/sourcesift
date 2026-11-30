@@ -177,7 +177,7 @@ def test_followup_article_tool_and_context(monkeypatch):
         nonlocal calls
         calls += 1
         if calls == 1:
-            assert "marketing agency" in str(messages)
+            assert "relevant to my project" in str(messages)
             return call()
         if calls == 2:
             return ModelResponse(
@@ -209,15 +209,6 @@ def test_followup_article_tool_and_context(monkeypatch):
         return await original(self, url)
 
     monkeypatch.setattr(Fetcher, "get", get)
-    from sourcesift import ContextDocument, Request
-
-    result = app.run_sync(
-        Request(
-            prompt="Check news relevant to my project",
-            context=(
-                ContextDocument(name="project", text="I run a marketing agency."),
-            ),
-        )
-    )
+    result = app.run_sync("Check news relevant to my project")
     assert result.usage.requests == 3 and result.references
     assert "test-key" not in json.dumps(result.model_dump(mode="json"))

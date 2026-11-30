@@ -1,5 +1,9 @@
 # SourceSift — Development Roadmap
 
+> Archived on 2026-11-29. This describes the earlier general research assistant.
+> SourceSift now reads science news beside the research literature; see the
+> [current documentation](../index.md).
+
 **Goal:** Incrementally build a Python-first research agent that understands requests
 such as “check news” and “check tech,” selects relevant registered sources, and
 returns grounded responses through a local web app, a reusable SDK, and
@@ -89,8 +93,8 @@ research behavior is completed with source retrieval, not by this phase alone.
 Phase 1 validation includes deterministic SDK/CLI tests, an in-memory OpenRouter
 transport, Unicode input properties, a 90% application branch-coverage gate, and
 installed CLI checks. A separate opt-in live check exercises a synthetic document;
-ordinary CI requires no credentials. See the [CLI](cli.md), [SDK](sdk.md), and
-[configuration](configuration.md) guides for implemented contracts.
+ordinary CI requires no credentials. See the [CLI](../cli.md), [SDK](../sdk.md), and
+[configuration](../configuration.md) guides for implemented contracts.
 
 ## Phase 2 — Registered Sources and Grounded Research
 
@@ -173,7 +177,7 @@ that evidence with stable citations and disclosed retrieval dates. They can canc
 an active turn without losing completed history, inspect context, and start fresh.
 The SDK exposes the same session behavior. One-off CLI output remains pipe-friendly.
 
-The Textual chat was later removed in favor of the [web app](web.md).
+The Textual chat was later removed in favor of the [web app](../web.md).
 
 ### Interactive workflow refinements
 
@@ -299,6 +303,10 @@ from sourcesift import SourceSift
 
 app = SourceSift()
 # Enabled plugins add source definitions and tools to this application.
+
+> Archived on 2026-11-29. This describes the earlier general research assistant.
+> SourceSift now reads science news beside the research literature; see the
+> [current documentation](../index.md).
 result = app.run_sync("Check tech")
 print(result.answer)
 ```
