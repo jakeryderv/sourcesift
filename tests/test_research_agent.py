@@ -16,7 +16,6 @@ from sourcesift import (
     Settings,
     SourceSift,
     SourcesSettings,
-    cli,
 )
 from sourcesift.agents import runtime
 from sourcesift.retrieval.http import Fetcher, Page
@@ -109,11 +108,8 @@ def test_real_tools_citation_repair_and_render(monkeypatch, bad_answer):
     assert result.http_requests == 3
     assert result.references[0].url == "https://www.npr.org/story"
     assert result.references[0].kind == "feed_summary"
-    for output_format in ["plain", "markdown"]:
-        rendered = cli.render_result(result, output_format)
-        assert "[S1]" in rendered and "https://www.npr.org/story" in rendered
-        assert "Retrieved from: https://feeds.npr.org/1007/rss.xml" in rendered
-        assert "Published:" in rendered and "\x1b" not in rendered
+    assert result.references[0].retrieved_from == "https://feeds.npr.org/1007/rss.xml"
+    assert "[S1]" in result.answer
 
 
 def test_no_evidence_cannot_become_fabricated_briefing(monkeypatch):

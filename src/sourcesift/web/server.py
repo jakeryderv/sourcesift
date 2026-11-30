@@ -93,7 +93,7 @@ class Guard:
             elif not secrets.compare_digest(
                 supplied.encode(), f"Bearer {self.token}".encode()
             ):
-                problem = "Open the link printed by ssift web."
+                problem = "Open the link printed by ssift."
             elif int(request.headers.get("content-length") or 0) > MAX_BODY_BYTES:
                 problem = "Request is too large."
         if problem is not None:

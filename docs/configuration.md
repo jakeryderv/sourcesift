@@ -1,6 +1,7 @@
 # Configuration
 
-The web app, the command line, and Python share one settings model.
+Settings come from an optional TOML file, the environment, and the options of
+the `ssift` command.
 
 ## Location and precedence
 
@@ -12,7 +13,7 @@ explicit config path to select a different file. An explicitly selected file mus
 exist. Project directories and `.env` files are not searched automatically.
 
 Settings resolve from defaults, then TOML, supported environment variables, and
-explicit CLI/SDK overrides. An explicit config path overrides `SOURCESIFT_CONFIG`;
+command-line options. An explicit config path overrides `SOURCESIFT_CONFIG`;
 only that selected file is loaded. Unknown settings are rejected.
 
 ```toml
@@ -34,7 +35,7 @@ omitting it uses the provider default. Accepted values are `none`, `minimal`, `l
 uses GPT-6.1 Sol at medium effort. Output token budgets can include reasoning tokens,
 so increase the cap if the model exhausts it before producing an answer.
 Set `OPENROUTER_API_KEY` in the process environment; credentials are not accepted
-in TOML. SDK callers may pass a credential explicitly. Secrets are omitted from
+in TOML. Secrets are omitted from
 settings representations and serialization. SourceSift logs neither credentials
 nor request text.
 
@@ -51,35 +52,18 @@ cap applies to each model response. Input bytes are not model tokens: a model ma
 have a smaller context window. Requests and retrieved evidence are sent to the
 selected model through OpenRouter. Local configuration does not mean offline inference.
 
-## Artifacts
-
-```toml
-[artifacts]
-directory = "artifacts" # relative to this TOML file; `~` expands
-```
-
-`ssift ask --artifact` saves each run's [artifact files](research.md#artifact-files)
-in a new folder here. Without this setting they go to `artifacts/` in the
-platform's per-user `sourcesift` data directory:
-`$XDG_DATA_HOME/sourcesift/artifacts/` (normally
-`~/.local/share/sourcesift/artifacts/`) on Linux, `~/Library/Application
-Support/sourcesift/artifacts/` on macOS, and
-`%LOCALAPPDATA%\sourcesift\artifacts\` on Windows. The directory is created
-when the first artifact is saved. Artifacts of a saved web conversation are kept
-with that conversation instead.
-
+## Saved conversations
 ## Saved conversations
 
 ```toml
 [sessions]
-save = false           # true also saves SDK sessions that do not ask for it
 directory = "sessions" # relative to this TOML file; `~` expands
 ```
 
-`ssift web` saves every conversation unless started with `--no-save`. SDK
-sessions are kept in memory unless `save` is true here or `save=True` is passed.
-Saved conversations go to `sessions/` in the same per-user data directory as
-artifacts unless `directory` is set. Each conversation is a folder named by its
+`ssift` saves every conversation unless started with `--no-save`. They go to
+`sessions/` in the platform's per-user `sourcesift` data directory
+(`~/.local/share/sourcesift/` on Linux, `~/Library/Application Support/sourcesift/`
+on macOS, `%LOCALAPPDATA%\sourcesift\` on Windows) unless `directory` is set. Each conversation is a folder named by its
 start time:
 
 ```text
@@ -172,7 +156,7 @@ model error; HTTP/source/evidence limits produce partial-coverage notes.
 
 For longer research or long artifacts, a 180-second total timeout can help; the
 live evaluation uses 180 seconds and 4096 output tokens. Raising limits increases possible latency
-and provider cost. The SDK validates upper bounds on every numeric budget.
+and provider cost. Every numeric budget has an upper bound.
 
 ## Session limits
 
@@ -188,8 +172,7 @@ application. A reset clears a conversation's completed history.
 All research budgets above apply per turn, including newly collected evidence.
 Within one conversation a feed fetched in the last `feed_cache_seconds` is reused
 without a new request, and its evidence keeps the original retrieval time. Articles
-are always retrieved again. The cache is held in memory and cleared by a reset;
-`ssift ask` does not use it.
+are always retrieved again. The cache is held in memory and cleared by a reset.
 
 History and retained evidence are separately bounded by `max_session_bytes`.
 Bytes are a conservative application guard, not a tokenizer or a guarantee that

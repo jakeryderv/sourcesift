@@ -1,6 +1,5 @@
-"""Composable Cyclopts CLI: one-off requests and the local web app."""
+"""The ``ssift`` command: start the local web app."""
 
-import io
 import os
 import sys
 from importlib.metadata import version
@@ -8,23 +7,14 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from cyclopts import App, CycloptsError, Parameter
-from pydantic import ValidationError
-from rich.console import Console
-from rich.markdown import Markdown
 
 from sourcesift import (
     ConfigurationError,
     InputError,
-    ModelError,
-    Request,
     SourceSift,
     SourceSiftError,
-    artifact_from_answer,
     load_settings,
-    save_artifacts,
 )
-from sourcesift.artifacts import new_artifact_folder
-from sourcesift.models import Result
 
 app = App(
     name="ssift",
@@ -34,92 +24,6 @@ app = App(
     print_error=False,
     result_action="return_value",
 )
-
-
-def render_result(result: Result, output_format: Literal["markdown", "plain"]) -> str:
-    """Render the answer and limitations without colors or progress output."""
-    text = result.answer
-    if output_format == "plain":
-        buffer = io.StringIO()
-        console = Console(
-            file=buffer, force_terminal=False, color_system=None, width=100
-        )
-        console.print(Markdown(text, hyperlinks=False))
-        text = buffer.getvalue().strip()
-    if result.references:
-        text += "\n\nReferences:\n" + "\n".join(
-            f"[{ref.id}] {ref.title} — {ref.publisher} ({ref.kind.replace('_', ' ')})\n"
-            f"{ref.url}\n"
-            f"Published: {ref.published_at.isoformat() if ref.published_at else 'unknown'}; "
-            f"updated: {ref.updated_at.isoformat() if ref.updated_at else 'unknown'}; "
-            f"retrieved: {ref.retrieved_at.isoformat()}\n"
-            f"Retrieved from: {ref.retrieved_from}"
-            for ref in result.references
-        )
-    if result.artifacts:
-        text += "\n\nArtifacts:\n" + "\n".join(
-            f"- {item.id}: {item.title}" for item in result.artifacts
-        )
-    if result.limitations:
-        text += "\n\n" + "\n".join(f"Note: {item}" for item in result.limitations)
-    return text.rstrip() + "\n"
-
-
-@app.command
-def ask(
-    prompt: str,
-    *,
-    config: Path | None = None,
-    model: str | None = None,
-    reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"]
-    | None = None,
-    format: Literal["markdown", "plain"] = "markdown",
-    json: bool = False,
-    artifact: bool = False,
-    debug: bool = False,
-) -> None:
-    """Run one request and print the answer with its references.
-
-    Parameters:
-        prompt: The task to perform.
-        config: TOML file; overrides SOURCESIFT_CONFIG and the user default.
-        model: OpenRouter provider/model ID.
-        reasoning_effort: Optional reasoning effort supported by the selected model.
-        format: Answer format, Markdown by default.
-        json: Print one JSON object with the answer, references, notes, and usage.
-        artifact: Also save the result as an artifact: a Quarto document with
-            its references, in a new folder of the artifacts directory.
-        debug: On a model failure, also print the raw provider response to stderr.
-    """
-    overrides = {}
-    if model is not None:
-        overrides["model"] = model
-    if reasoning_effort is not None:
-        overrides["reasoning_effort"] = reasoning_effort
-    settings = load_settings(config, overrides={"agent": overrides})
-    try:
-        request = Request(prompt=prompt, output_format=format)
-    except ValidationError:
-        raise InputError("Provide a nonempty prompt.") from None
-    try:
-        result = SourceSift(settings).run_sync(request, artifacts=artifact)
-    except ModelError as exc:
-        if debug and exc.detail:
-            print(f"ssift: provider detail: {exc.detail}", file=sys.stderr)
-        raise
-    sys.stdout.write(
-        result.model_dump_json(indent=2) + "\n"
-        if json
-        else render_result(result, format)
-    )
-    if artifact:
-        # A document the model wrote is saved as written; otherwise the answer is kept.
-        written = result.artifacts or (artifact_from_answer(request.prompt, result),)
-        folder = new_artifact_folder(settings.artifacts.directory, written[0].title)
-        for path in save_artifacts(folder, written, result.references):
-            # stderr keeps the path out of piped answers.
-            print(f"ssift: artifact saved to {path}", file=sys.stderr)
-    sys.stdout.flush()
 
 
 def main() -> None:
@@ -139,13 +43,9 @@ def main() -> None:
     except KeyboardInterrupt:
         print("ssift: interrupted", file=sys.stderr)
         raise SystemExit(130) from None
-    except BrokenPipeError:
-        # Avoid a second failure when Python flushes stdout during shutdown.
-        with open(os.devnull, "w") as sink:
-            os.dup2(sink.fileno(), sys.stdout.fileno())
-        raise SystemExit(141) from None
 
 
+@app.default
 @app.command
 def web(
     *,
@@ -159,6 +59,8 @@ def web(
     browser: bool = True,
 ) -> None:
     """Open the science news and research chat as a local web page.
+
+    ``ssift`` and ``ssift web`` are the same command.
 
     The server listens on this computer only and stops with Ctrl+C. Conversations
     and their artifacts are saved in the sessions directory unless --no-save is given.

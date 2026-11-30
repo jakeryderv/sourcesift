@@ -105,7 +105,7 @@ class Limits(Contract):
 
 
 class Settings(Contract):
-    """Resolved application settings shared by the SDK and CLI."""
+    """Resolved application settings."""
 
     agent: AgentSettings = Field(default_factory=AgentSettings)
     limits: Limits = Field(default_factory=Limits)
@@ -180,13 +180,13 @@ def load_settings(
             ) from None
     except (OSError, UnicodeError, ValueError):
         raise ConfigurationError("Cannot read configuration as UTF-8 TOML.") from None
-    # Credentials belong in the environment or SDK, never in TOML.
+    # Credentials belong in the environment, never in TOML.
     literature = data.get("literature")
     if isinstance(literature, dict) and "openalex_api_key" in literature:
         raise ConfigurationError("Use OPENALEX_API_KEY for the OpenAlex key.")
     if isinstance(data.get("agent"), dict) and "api_key" in data["agent"]:
         raise ConfigurationError(
-            "Use OPENROUTER_API_KEY or an SDK override for credentials."
+            "Set OPENROUTER_API_KEY in the environment for credentials."
         )
     for section in ("artifacts", "sessions"):
         table = data.get(section)
