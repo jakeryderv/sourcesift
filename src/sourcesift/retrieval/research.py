@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import re
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -15,6 +16,7 @@ from sourcesift.artifacts import (
     MAX_ARTIFACTS,
     artifact_problem,
     citations_in,
+    separate_citations,
 )
 from sourcesift.core.config import Settings
 from sourcesift.literature import (
@@ -28,6 +30,7 @@ from sourcesift.literature import (
 from sourcesift.matching import MAX_UNCHECKED, Matcher, MatchError, choose
 from sourcesift.models import Artifact, Evidence, Reference, ResearchWindow
 from sourcesift.news import News, story_words
+from sourcesift.newsstore import NewsStore
 from sourcesift.retrieval.http import Fetcher, Page, PageCache
 from sourcesift.retrieval.parsing import (
     ParsedItem,
@@ -100,9 +103,13 @@ class Research:
         artifacts: dict[str, Artifact] | None = None,
         news: Callable[[], Awaitable[News]] | None = None,
         matcher: Matcher | None = None,
+        kept: NewsStore | None = None,
     ) -> None:
         self.settings = settings
         self.registry = registry
+        # News reports kept on this computer: a report whose text is already
+        # there is not requested again, and one read here is kept.
+        self.kept = kept
         # Reads the application's grouped science news; None when there is none.
         self.news = news
         # Ranks and judges papers against a report; None leaves only the search.
@@ -597,6 +604,7 @@ class Research:
         application adds the title, date, and references. To revise, pass the
         artifact_id of an existing artifact and the full new text.
         """
+        markdown = separate_citations(markdown)
         key = artifact_id.strip().strip("[]")
         existing = self.artifacts.get(key) if key else None
         if key and existing is None:
@@ -736,9 +744,24 @@ class Research:
             raise RetrievalError("This source does not offer article access.")
         self.articles += 1
         self._read.add(url)
-        page = await self.fetcher.get(url)
-        item = parse_article(page, self.settings.limits.max_item_chars)
-        self.linked[item.url] = identifiers(page.body)
+        stored = self.kept.report(url) if self.kept else None
+        if stored and stored.text and stored.fetched_at:
+            # Already read by a bulk fetch or an earlier conversation; the
+            # evidence carries the time it was read then.
+            page = Page(url, url, b"", "text/html", stored.fetched_at)
+            item = ParsedItem(stored.title, url, stored.text, None, stored.published_at)
+            self.linked[url] = list(stored.studies)
+        else:
+            page = await self.fetcher.get(url)
+            item = parse_article(page, self.settings.limits.max_item_chars)
+            self.linked[item.url] = identifiers(page.body)
+            if stored:
+                if item.published_at is None:
+                    item = replace(item, published_at=stored.published_at)
+                if self.kept and item.url == url:
+                    self.kept.keep_text(
+                        url, item.text, self.linked[item.url], page.fetched_at
+                    )
         previous = self.all_evidence.get(url)
         if previous:
             # Explicit article dates take precedence; feed dates fill missing fields.
@@ -750,7 +773,13 @@ class Research:
                 item.published_at or previous.published_at,
                 item.updated_at or previous.updated_at,
             )
-        source_id = previous.source_id if previous else None
+        source_id = (
+            previous.source_id
+            if previous
+            else stored.source_id
+            if stored and self.registry.resolve(stored.source_id)
+            else None
+        )
         if hostname(page.url).removeprefix("www.") != hostname(url).removeprefix(
             "www."
         ):

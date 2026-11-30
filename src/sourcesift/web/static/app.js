@@ -56,7 +56,13 @@ function linkCitations(root) {
     if (!walker.currentNode.parentElement.closest("code, pre, a")) nodes.push(walker.currentNode);
   }
   for (const node of nodes) {
-    const parts = node.textContent.split(/\[(S\d+)\]/);
+    // Answers saved before grouped citations were separated: "[S1, S3]" and
+    // "[S1–S3]" are shown as the single citations they mean.
+    const text = node.textContent.replace(/\[S\d+(?:\s*(?:,|;|&|and|-|–|—)\s*S\d+)+\]/gi, (group) => {
+      const spread = group.replace(/S(\d+)\s*[-–—]\s*S(\d+)/g, (range, a, b) => (b - a > 0 && b - a < 20 ? Array.from({ length: b - a + 1 }, (_, n) => `S${Number(a) + n}`).join(" ") : range));
+      return /[-–—]/.test(spread) ? group : (spread.match(/S\d+/g) || []).map((id) => `[${id}]`).join("");
+    });
+    const parts = text.split(/\[(S\d+)\]/);
     if (parts.length === 1) continue;
     const fragment = document.createDocumentFragment();
     parts.forEach((part, i) => {
@@ -578,7 +584,7 @@ function textRow(data) {
   const cancel = el("button", { type: "button", class: "ghost" }, "Close");
   cancel.addEventListener("click", () => { news.text = null; renderNews(); });
   row.append(start, cancel);
-  if (job && !job.running) row.append(el("span", { class: "muted small" }, `Last fetch read ${job.done - job.failed} of ${job.total}${job.problems.length ? `; ${job.problems.join(" ")}` : ""}`));
+  if (job && !job.running) row.append(el("span", { class: "muted small" }, `Last fetch ${job.stopped ? "was stopped after reading" : "read"} ${job.done - job.failed} of ${job.total}${job.problems.length ? `; ${job.problems.join(" ")}` : ""}`));
   return row;
 }
 
@@ -588,9 +594,15 @@ function storyReports(story) {
   const first = new Map();
   // A report that repeats another outlet's text is not a second account.
   for (const item of story.headlines) {
-    if (item.readable && !item.same_text_as && safeUrl(item.url) && !first.has(item.source_id)) first.set(item.source_id, item);
+    if (item.readable && !item.thin && !item.same_text_as && safeUrl(item.url) && !first.has(item.source_id)) first.set(item.source_id, item);
   }
   return [...first.values()].slice(0, 5);
+}
+
+// Outlets whose only report is a video page or a stub with too little text.
+function storyThin(story) {
+  const listed = new Set(storyReports(story).map((item) => item.source));
+  return [...new Set(story.headlines.filter((item) => item.thin && !listed.has(item.source)).map((item) => item.source))];
 }
 
 function storyCopies(story) {
@@ -612,6 +624,8 @@ function storyPrompt(story) {
     : `Read this report from ${listed} and set its claims beside the research literature.`;
   const unread = [...new Set(story.headlines.filter((item) => !item.readable).map((item) => item.source))];
   let note = unread.length ? `\n${unread.join(" and ")} also reported it, but only as a feed summary that cannot be read here.` : "";
+  const thin = storyThin(story);
+  if (thin.length) note += `\n${thin.join(" and ")} carried it as a video or a short item with too little text to compare, and ${thin.length > 1 ? "are" : "is"} not listed.`;
   for (const [name, other] of storyCopies(story)) note += `\n${name} carries the same text as ${other} and is not listed.`;
   return `${lead}\n${reports.map((item) => `- ${item.source}: ${item.url}`).join("\n")}${note}`;
 }

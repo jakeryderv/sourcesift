@@ -84,6 +84,7 @@ class SourceSift:
             save=self.settings.sessions.save if save is None else save,
             resume=resume,
             news=self._news_for_agent,
+            kept=self._store,
         )
 
     def keep_news(self, path: str | Path | None) -> None:
@@ -146,6 +147,7 @@ class SourceSift:
             self.registry,
             artifacts=artifacts,
             news=self._news_for_agent,
+            kept=self._store,
         )
 
     def run_sync(

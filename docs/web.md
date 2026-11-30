@@ -74,7 +74,8 @@ ask:
   outlets or for all stories; nothing is requested until you press **Fetch**.
   Each report is requested once, an outlet's reports a second apart, at most 300
   in one run, following each outlet's robots rules. Progress is shown, and
-  **Stop** ends it.
+  **Stop** ends it. A report that could not be read is tried again by a fetch
+  six hours or more later.
 
 With a report's text kept, the page shows two things with no model involved:
 
@@ -83,6 +84,11 @@ With a report's text kept, the page shows two things with no model involved:
 - **One text in two outlets**: when most of a report's text matches an earlier
   report of the same story from another outlet, usually one agency's copy. Such
   a report is left out of the comparison, and the question says so.
+
+A report whose kept text is very short, such as a video page, is also left out
+of the comparison. When the chat reads a report whose text is already kept, it
+uses that text without contacting the outlet, and the evidence shows when the
+text was read. A report the chat reads for the first time is kept too.
 
 Each story:
 

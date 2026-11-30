@@ -57,6 +57,8 @@ class StoredReport:
     text: str | None
     studies: tuple[str, ...]
     problem: str
+    # When the text was read, or the reading failed.
+    fetched_at: datetime | None = None
 
 
 class NewsStore:
@@ -115,30 +117,39 @@ class NewsStore:
         ).fetchone()
         return datetime.fromisoformat(row[0]) if row else None
 
+    _COLUMNS = (
+        "url, source_id, source, title, summary, published_at, feed, text,"
+        " studies, problem, fetched_at"
+    )
+
+    @staticmethod
+    def _report(row: tuple) -> StoredReport:
+        return StoredReport(
+            *row[:5],
+            datetime.fromisoformat(row[5]),
+            row[6],
+            row[7],
+            tuple(json.loads(row[8])),
+            row[9],
+            datetime.fromisoformat(row[10]) if row[10] else None,
+        )
+
     def reports(self, since: datetime, until: datetime) -> list[StoredReport]:
         """Reports published in a period, newest first."""
         rows = self._db.execute(
-            "SELECT url, source_id, source, title, summary, published_at, feed,"
-            " text, studies, problem FROM reports"
+            f"SELECT {self._COLUMNS} FROM reports"
             " WHERE published_at >= ? AND published_at <= ?"
             " ORDER BY published_at DESC",
             (since.isoformat(), until.isoformat()),
         ).fetchall()
-        return [
-            StoredReport(
-                url,
-                source_id,
-                source,
-                title,
-                summary,
-                datetime.fromisoformat(published),
-                feed,
-                text,
-                tuple(json.loads(studies)),
-                problem,
-            )
-            for url, source_id, source, title, summary, published, feed, text, studies, problem in rows
-        ]
+        return [self._report(row) for row in rows]
+
+    def report(self, url: str) -> StoredReport | None:
+        """The report at an address, if a feed has listed it."""
+        row = self._db.execute(
+            f"SELECT {self._COLUMNS} FROM reports WHERE url = ?", (url,)
+        ).fetchone()
+        return self._report(row) if row else None
 
     def keep_text(
         self, url: str, text: str, studies: list[str], when: datetime

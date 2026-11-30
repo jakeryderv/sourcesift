@@ -601,3 +601,14 @@ async def test_the_pool_says_how_much_of_an_index_failed():
         "Europe PMC: 1 of 3 searches failed (HTTP 503; content unavailable)."
     ]
     assert pool
+
+
+def test_grouped_citations_are_separated():
+    from sourcesift.artifacts import separate_citations
+
+    text = "A [S1, S3]. B [S2; S4 and S5]. C [S1–S3] D [S2-S4] E [S1] F [S9-S2] G [S1-S40]."
+    assert separate_citations(text) == (
+        "A [S1][S3]. B [S2][S4][S5]. C [S1][S2][S3] D [S2][S3][S4] E [S1] "
+        "F [S9-S2] G [S1-S40]."
+    )
+    assert separate_citations("[Smith, 2020] and [S1]") == "[Smith, 2020] and [S1]"
