@@ -30,7 +30,7 @@ def export_artifact(path: str | Path, format: str) -> Path:
     """Render a saved ``.qmd`` artifact and return the new file beside it.
 
     ``format`` is ``html``, ``pdf``, ``docx``, or ``slides``. The file must be one
-    that ``save_artifacts`` wrote, with its ``references.json`` and ``figures``
+    that ``save_artifacts`` wrote, with its ``references.json``
     folder in place.
     """
     source = Path(path)

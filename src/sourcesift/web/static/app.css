@@ -194,8 +194,6 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height:
 .meta-body.open { display: block; animation: rise .2s ease-out; }
 .notes { color: var(--text-muted); margin: 8px 0 0; padding-left: 18px; }
 
-/* A figure the answer or an artifact places. */
-.answer img.figure { display: block; max-width: 100%; height: auto; margin: 14px 0; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
 .missing-figure { color: var(--text-muted); font-style: italic; }
 .small { font-size: 13px; margin: 0 0 10px; }
 

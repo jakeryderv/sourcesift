@@ -353,3 +353,20 @@ BUILTIN_SOURCES = (
         geography="US-based; international technology coverage",
     ),
 )
+
+# Research papers are searched by a tool, not read from a feed.
+LITERATURE = Source(
+    id="literature",
+    name="Research literature",
+    website="https://europepmc.org/",
+    aliases=("research papers", "papers", "studies", "Europe PMC", "arXiv search"),
+    description="Research papers and preprints across science, medicine, "
+    "technology, engineering, and mathematics, found in Europe PMC and arXiv: "
+    "title, authors, journal, year, kind of study, citation count, and abstract. "
+    "Abstracts only; a search that finds nothing does not show that no research "
+    "exists.",
+    topics=("science", "health", "technology", "research"),
+    geography="International",
+    capabilities=("query",),
+)
+BUILTIN_CATALOG = (*BUILTIN_SOURCES, LITERATURE)

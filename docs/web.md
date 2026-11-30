@@ -1,7 +1,7 @@
 # Web app
 
 `ssift web` opens the research chat as a page in your browser. It is the
-interactive interface: saved conversations, answers with citations and charts,
+interactive interface: saved conversations, answers with citations,
 and artifacts you can keep and export.
 
 ```console
@@ -16,7 +16,6 @@ The page opens in your default browser. The server stops with Ctrl+C.
 |---|---|
 | `--port N` | Listen on a fixed port; by default a free one is chosen |
 | `--no-browser` | Print the link without opening a browser |
-| `--file`, `-f` | Attach a context file to each new conversation; repeatable |
 | `--no-save` | Keep conversations in memory only; by default each is saved |
 | `--continue`, `-c` | Open the most recently saved conversation first |
 | `--model`, `--reasoning-effort`, `--config` | As for [`ssift ask`](cli.md) |
@@ -37,11 +36,8 @@ a narrow window the list hides behind the ☰ button.
 - Enter sends; Shift+Enter adds a line; the send button becomes Stop while a
   turn runs.
 - While the agent works, the turn shows what it is doing, one step per lookup
-  ("Searching research papers", "Checking NPR, BBC News", "Drawing a line
-  chart"). Each step expands to show its parameters and what came back. When the
+  ("Searching research papers", "Checking NPR, BBC News"). Each step expands to show its parameters and what came back. When the
   answer arrives the list folds into one line, such as "3 steps · 10s".
-- A [figure](research.md#figures) appears in the answer where the model placed
-  it. It is a picture drawn by SourceSift from the rows a source returned.
 - Each numbered citation chip opens the Evidence panel at that reference, with
   its publisher, kind, dates, and any limitations. The line under an answer
   ("2 sources · 1 note") expands to the same references and the answer's notes.
@@ -89,8 +85,8 @@ comparison. Ask for one ("write a report on…") and the model writes it; ask fo
 a change ("make it shorter") and the model revises the same artifact, which
 gains a version number. Earlier versions are kept: the pane's version menu shows
 any of them, and the card in the chat opens the version that turn wrote. Copy
-works on the version shown; Download and Export use the latest. An artifact can
-cite evidence and place figures, as an answer can. A conversation holds up to 12.
+works on the version shown; Download and Export use the latest. An artifact
+cites evidence as an answer does. A conversation holds up to 12.
 
 The pane shows the artifact with its notes and the references it cites, and
 offers:
@@ -98,7 +94,7 @@ offers:
 | Action | Result |
 |---|---|
 | **Copy** | The artifact's Markdown on the clipboard |
-| **Download** | A zip with the artifact's [Quarto](https://quarto.org) file (`.qmd`), its references and their citation style, and its figures |
+| **Download** | A zip with the artifact's [Quarto](https://quarto.org) file (`.qmd`), and its references with their citation style |
 | **Export as…** | A web page, PDF, Word document, or slides |
 
 **Export as…** appears only when Quarto is installed on your computer, because
@@ -112,8 +108,8 @@ what the folder contains and why rendering it runs no code.
 Each conversation is saved after every completed turn, in its own folder in the
 [sessions directory](configuration.md#saved-conversations). The folder also
 holds the conversation's artifacts as files, updated whenever one changes.
-A saved conversation contains your prompts, the answers, retrieved text, and the
-text of attached files, so the folder is readable only by you.
+A saved conversation contains your prompts, the answers, and retrieved text, so
+the folder is readable only by you.
 
 Reloading the page keeps the open conversation. Start with `--no-save` to keep
 conversations in memory only; they are gone when the server stops, and the list
@@ -132,12 +128,11 @@ The server is for one person on one computer.
   a request came from, that must be the page itself. This stops other websites
   open in your browser from using the server.
 - The page loads nothing from other hosts: no scripts, styles, fonts, or images.
-  Figures are drawn on your computer. Raw HTML in a model's answer is shown as
-  text, and the only images shown are figures.
-- Prompts, attached files, and retrieved text still go to the configured model
+  Raw HTML in a model's answer is shown as text, and no images are shown.
+- Prompts and retrieved text still go to the configured model
   through OpenRouter, as with `ssift ask`.
 
 ## Not yet in the page
 
-Model and reasoning choices are set when starting the server, and files are
-attached with `--file` rather than uploaded.
+Model and reasoning choices are set when starting the server. Files cannot be
+attached.

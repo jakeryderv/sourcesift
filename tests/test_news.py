@@ -9,12 +9,11 @@ from starlette.testclient import TestClient
 
 from sourcesift import AgentSettings, Limits, Settings, Source, SourceSift
 from sourcesift import news as news_module
-from sourcesift.builtin import BUILTIN_CATALOG
 from sourcesift.news import Headline, News, NewsDesk, group_stories
 from sourcesift.retrieval.http import Page
 from sourcesift.retrieval.research import Research
 from sourcesift.retrieval.urls import RetrievalError
-from sourcesift.sources import SourceRegistry
+from sourcesift.sources import BUILTIN_CATALOG, SourceRegistry
 from sourcesift.web.server import create_app
 
 NOW = datetime.now(UTC)

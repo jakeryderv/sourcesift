@@ -12,28 +12,16 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
-from sample_source import hacker_news
 
 from sourcesift import (
     ConfigurationError,
     Limits,
     Settings,
     Source,
-    SourceRegistry,
     SourceSift,
     SourcesSettings,
     load_settings,
 )
-from sourcesift.builtin import (
-    BUILTIN_CATALOG,
-    DATA_SOURCES,
-    builtin_toolkit,
-    us_treasury,
-)
-from sourcesift.contract import Contract
-from sourcesift.data import Figure, Table
-from sourcesift.extend import Record, SourceResult, Toolkit, source
-from sourcesift.figures import check_figure, render_png
 from sourcesift.retrieval import http
 from sourcesift.retrieval.http import Fetcher, Page, public_address
 from sourcesift.retrieval.parsing import (
@@ -45,7 +33,12 @@ from sourcesift.retrieval.parsing import (
 )
 from sourcesift.retrieval.research import Research, make_window
 from sourcesift.retrieval.urls import RetrievalError, normalize_url
-from sourcesift.sources import BUILTIN_SOURCES
+from sourcesift.sources import (
+    BUILTIN_CATALOG,
+    BUILTIN_SOURCES,
+    LITERATURE,
+    SourceRegistry,
+)
 
 
 @pytest.mark.asyncio
@@ -221,7 +214,7 @@ def test_normalization_idempotent(query):
 
 def test_registry_settings_and_sdk_registration(tmp_path):
     registry = SourceRegistry(BUILTIN_CATALOG)
-    assert len(registry.list()) == 24 and len(BUILTIN_SOURCES) == 21
+    assert len(registry.list()) == 22 and len(BUILTIN_SOURCES) == 21
     # The catalog is science, health, and technology news: every outlet is on
     # the news page.
     assert all(s.science_feeds for s in BUILTIN_SOURCES)
@@ -230,16 +223,11 @@ def test_registry_settings_and_sdk_registration(tmp_path):
         "science-magazine",
         "new-york-times",
     }
-    # Live data sources are implemented in Python and declare no feeds.
-    live = {s.id for s in registry.list() if "query" in s.capabilities}
-    assert (
-        live == {"us-treasury", "bls", "literature"} == set(builtin_toolkit().sources)
-    )
-    assert all(
-        s.capabilities == ("query",) and not s.feeds
-        for s in registry.list()
-        if s.id in live
-    )
+    # The paper search is the one entry that is searched, not read from a feed.
+    assert [s.id for s in registry.list() if "query" in s.capabilities] == [
+        "literature"
+    ]
+    assert LITERATURE.capabilities == ("query",) and not LITERATURE.feeds
     for change in (
         {"capabilities": ["query"]},
         {"capabilities": ["query", "feed"]},
@@ -749,7 +737,6 @@ async def test_redirect_merge_keeps_unique_citation_ids():
 @pytest.mark.asyncio
 async def test_conversation_cache_reuses_feeds_but_not_articles():
     from dataclasses import replace
-    from datetime import timedelta
 
     from sourcesift.retrieval.http import PageCache
 
@@ -802,544 +789,6 @@ async def test_conversation_cache_reuses_feeds_but_not_articles():
     assert cache.get("https://example.com/feed") is None
 
 
-HN = hacker_news.source
-
-
-@pytest.fixture(autouse=True)
-def sample_toolkit(monkeypatch):
-    """Research runs here can also query the sample data source."""
-    from sourcesift.retrieval import research as module
-
-    monkeypatch.setattr(
-        module, "builtin_toolkit", lambda: Toolkit([*DATA_SOURCES, hacker_news])
-    )
-
-
-TREASURY = us_treasury.source
-
-
-def api_fetcher(body):
-    """Echo the requested URL so the source's request can be inspected."""
-    fetcher = AsyncMock()
-
-    async def get(url):
-        return page(json.dumps(body), url, "application/json")
-
-    fetcher.get.side_effect = get
-    return fetcher
-
-
-@pytest.mark.asyncio
-async def test_hacker_news_front_page_and_windowed_search():
-    hits = {
-        "hits": [
-            {
-                "objectID": "101",
-                "title": "  Show HN:\n a [library]  ",
-                "url": "https://example.com/project",
-                "points": 120,
-                "num_comments": 0,
-                "author": "someone",
-                "created_at": "2026-10-14T09:00:00Z",
-                "story_text": "<p>Details <script>ignored()</script>here.</p>",
-            },
-            {"objectID": "not-a-number", "title": "Skipped"},
-            {"objectID": "102", "title": ""},
-            "not a record",
-        ]
-    }
-    fetcher = api_fetcher(hits)
-    run = Research(Settings(), SourceRegistry([HN]), fetcher, "what is on HN", now=NOW)
-    reply = await run.query_source("hacker-news", {"query": "  "}, "today")
-    assert fetcher.get.await_args.args[0] == (
-        "https://hn.algolia.com/api/v1/search?hitsPerPage=10&tags=front_page"
-    )
-    (item,) = run.evidence.values()
-    assert item.url == "https://news.ycombinator.com/item?id=101"
-    assert item.kind == "api_record" and item.source_id == "hacker-news"
-    assert item.title == "Show HN: a [library]" and item.author == "someone"
-    assert "120 points and 0 comments" in item.text
-    assert "Submitted link: https://example.com/project" in item.text
-    assert "Details here." in item.text and "ignored" not in item.text
-    assert item.limitations == () and reply["evidence"]
-    assert run.selected == ["hacker-news"]
-    # The same stories are returned as a table that can be charted.
-    assert reply["chartable"] == [
-        {
-            "evidence_id": "S1",
-            "tables": [
-                {
-                    "table": "Hacker News front page",
-                    "rows": 1,
-                    "columns": [
-                        {"name": "Story", "kind": "text"},
-                        {"name": "Points", "kind": "number"},
-                        {"name": "Comments", "kind": "number"},
-                        {"name": "Submitted by", "kind": "text"},
-                    ],
-                }
-            ],
-        }
-    ]
-    (table,) = run.datasets["S1"].tables
-    assert isinstance(table, Table) and table.name == "Hacker News front page"
-    assert table.rows == (("Show HN: a [library]", 120.0, 0.0, "someone"),)
-
-    # A keyword query searches stories and is bounded by the request window.
-    search = Research(Settings(), SourceRegistry([HN]), fetcher, "rust on HN", now=NOW)
-    await search.query_source("hacker-news", {"query": "rust  async & more"})
-    url = fetcher.get.await_args.args[0]
-    assert "tags=story" in url and "query=rust+async+%26+more" in url
-    since = int((NOW - timedelta(days=7)).timestamp())
-    assert f"numericFilters=created_at_i%3E{since}" in url
-
-
-@pytest.mark.asyncio
-async def test_treasury_table_dataset_keeps_the_latest_period():
-    body = {
-        "data": [
-            {
-                "record_date": "2026-09-30",
-                "security_desc": "Treasury Bills",
-                "avg_interest_rate_amt": "4.014",
-                "src_line_nbr": "1",
-                "record_fiscal_year": "2026",
-                "record_calendar_month": "09",
-            },
-            {
-                "record_date": "2026-09-30",
-                "security_desc": "Treasury Notes",
-                "avg_interest_rate_amt": "3.399",
-            },
-            {
-                "record_date": "2026-08-31",
-                "security_desc": "Old Bills",
-                "avg_interest_rate_amt": "9.999",
-            },
-        ],
-        "meta": {"labels": {"avg_interest_rate_amt": "Average Interest Rate Amount"}},
-    }
-    fetcher = api_fetcher(body)
-    run = Research(Settings(), SourceRegistry([TREASURY]), fetcher, "rates", now=NOW)
-    # A reporting period older than the window is still the latest published value.
-    await run.query_source("us-treasury", {"dataset": "interest-rates"}, "today")
-    assert fetcher.get.await_args.args[0] == (
-        "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/"
-        "v2/accounting/od/avg_interest_rates?sort=-record_date&page%5Bsize%5D=40"
-    )
-    (item,) = run.evidence.values()
-    assert item.title == (
-        "Average Interest Rates on US Treasury Securities (as of 2026-09-30)"
-    )
-    assert item.kind == "api_record" and item.published_at is None
-    assert item.limitations == ()
-    assert "Average Interest Rate Amount: 4.014" in item.text
-    assert "Treasury Notes" in item.text and "Old Bills" not in item.text
-    assert "src_line_nbr" not in item.text and "record_fiscal_year" not in item.text
-    (table,) = run.datasets[item.id].tables
-    assert isinstance(table, Table)
-    assert [c.name for c in table.columns] == ["Name", "Average Interest Rate Amount"]
-    assert table.columns[1].unit == "%"
-    assert table.rows == (("Treasury Bills", 4.014), ("Treasury Notes", 3.399))
-
-    # Invalid params make no request and are returned for the model to correct.
-    unknown = Research(Settings(), SourceRegistry([TREASURY]), fetcher, "x", now=NOW)
-    calls = fetcher.get.await_count
-    for params in (
-        {"dataset": "stock prices"},
-        {},
-        None,
-        {"dataset": "debt", "days": 0},
-        {"dataset": "debt", "extra": 1},
-    ):
-        reply = await unknown.query_source("us-treasury", params)
-        assert str(reply["error"]).startswith("Invalid params for us-treasury: ")
-    assert "Extra inputs are not permitted" in str(reply["error"])
-    rejected = await unknown.query_source("us-treasury", {"dataset": "stock prices"})
-    # The message names the field, never the rejected value.
-    assert "dataset:" in str(rejected["error"])
-    assert "stock prices" not in str(rejected["error"])
-    assert fetcher.get.await_count == calls and not unknown.evidence
-    assert unknown.selected == [] and "error" not in str(unknown.limitations)
-
-
-def debt_rows():
-    return {
-        "data": [
-            {
-                "record_date": "2026-10-14",
-                "tot_pub_debt_out_amt": "38000000000300.50",
-                "debt_held_public_amt": "30000000000200.25",
-                "intragov_hold_amt": "8000000000100.25",
-            },
-            {
-                "record_date": "2026-10-13",
-                "tot_pub_debt_out_amt": "38000000000100.50",
-                "debt_held_public_amt": "30000000000100.25",
-                "intragov_hold_amt": "null",
-            },
-            {"record_date": "bad date", "tot_pub_debt_out_amt": "1"},
-            {
-                "record_date": "2026-10-10",
-                "tot_pub_debt_out_amt": "37000000000000.00",
-                "debt_held_public_amt": "not a number",
-                "intragov_hold_amt": "8000000000000.00",
-            },
-        ]
-    }
-
-
-@pytest.mark.asyncio
-async def test_treasury_debt_history_is_evidence_and_a_table():
-    fetcher = api_fetcher(debt_rows())
-    run = Research(Settings(), SourceRegistry([TREASURY]), fetcher, "debt", now=NOW)
-    reply = await run.query_source("us-treasury", {"dataset": "debt", "days": 90})
-    url = fetcher.get.await_args.args[0]
-    since = (NOW - timedelta(days=90)).date().isoformat()
-    assert "v2/accounting/od/debt_to_penny?" in url
-    assert f"filter=record_date%3Agte%3A{since}" in url and "sort=-record_date" in url
-    (item,) = run.evidence.values()
-    assert item.title == "Debt to the Penny (as of 2026-10-14)"
-    assert "2026-10-14: Total public debt outstanding: 38000000000300.50" in item.text
-    # The text the model cites states the range the chart will draw.
-    assert "3 daily records from 2026-10-10 (37000000000000.00)" in item.text
-    assert "to 2026-10-14 (38000000000300.50)" in item.text
-    # The model is told each table's columns, which is all it needs to pick a chart.
-    assert reply["chartable"] == [
-        {
-            "evidence_id": "S1",
-            "tables": [
-                {
-                    "table": "US public debt, 2026-10-10 to 2026-10-14",
-                    "rows": 3,
-                    "columns": [
-                        {"name": "Date", "kind": "time"},
-                        {
-                            "name": "Total public debt outstanding",
-                            "kind": "number",
-                            "unit": "USD",
-                        },
-                        {
-                            "name": "Debt held by the public",
-                            "kind": "number",
-                            "unit": "USD",
-                        },
-                        {
-                            "name": "Intragovernmental holdings",
-                            "kind": "number",
-                            "unit": "USD",
-                        },
-                    ],
-                }
-            ],
-        }
-    ]
-    dataset = run.datasets["S1"]
-    assert dataset.source_id == "us-treasury" and dataset.evidence_ids == ("S1",)
-    (table,) = dataset.tables
-    # Oldest first; an unusable date is dropped and an unusable value is empty.
-    assert table.rows == (
-        ("2026-10-10", 37000000000000.0, None, 8000000000000.0),
-        ("2026-10-13", 38000000000100.5, 30000000000100.25, None),
-        ("2026-10-14", 38000000000300.5, 30000000000200.25, 8000000000100.25),
-    )
-
-    empty = Research(
-        Settings(),
-        SourceRegistry([TREASURY]),
-        api_fetcher({"data": [{}]}),
-        "x",
-        now=NOW,
-    )
-    await empty.query_source("us-treasury", {"dataset": "debt"})
-    assert any("no usable values" in note for note in empty.limitations)
-
-
-TOTAL = "Total public debt outstanding"
-
-
-@pytest.mark.asyncio
-async def test_make_figure_draws_only_retrieved_data_with_checked_columns():
-    fetcher = api_fetcher(debt_rows())
-    run = Research(Settings(), SourceRegistry([TREASURY]), fetcher, "debt", now=NOW)
-    line: Any = {"kind": "line", "x": "Date", "y": [TOTAL], "title": "Debt"}
-    assert "No table is attached" in str((await run.make_figure("S1", **line))["error"])
-    await run.query_source("us-treasury", {"dataset": "debt"})
-
-    made = await run.make_figure(" [S1] ", **line, log_scale=True)
-    assert made == {
-        "figure": "F1",
-        "title": "Debt",
-        "place": "![Debt](F1)",
-        "cite": "[S1]",
-    }
-    (figure,) = run.figures.values()
-    assert figure.id == "F1" and figure.evidence_ids == ("S1",)
-    assert figure.source_id == "us-treasury" and len(figure.table.rows) == 3
-    assert figure.kind == "line" and figure.x == "Date" and figure.y == (TOTAL,)
-    assert figure.log_scale is True and run.made == ["F1"]
-    # The picture is drawn from the recipe alone, the same bytes each time.
-    image = render_png(figure)
-    assert image.startswith(b"\x89PNG\r\n\x1a\n") and len(image) > 5000
-    assert render_png(Figure.model_validate(figure.model_dump())) == image
-    # Asking for the same chart twice adds nothing.
-    assert (await run.make_figure("S1", **line, log_scale=True))["figure"] == "F1"
-    assert len(run.figures) == 1
-
-    # Columns that do not fit the table come back with what would.
-    for change, text in (
-        ({"x": "Day"}, "There is no column 'Day'. Columns: Date, Total"),
-        ({"y": ["Date"]}, "Column 'Date' is not numeric."),
-        ({"y": [TOTAL, "Debt held by the public"], "series": "Date"}, "one y"),
-        ({"y": []}, "Invalid chart: y"),
-        ({"title": "x" * 200}, None),
-        ({"kind": "donut", "y": ["Intragovernmental holdings"]}, None),
-    ):
-        reply = await run.make_figure("S1", **(line | change))
-        assert (text or "figure") in str(reply.get("error", reply))
-    assert "No table has that name. Tables: US public debt" in str(
-        (await run.make_figure("S1", **line, table="Rates"))["error"]
-    )
-    assert [f.kind for f in run.figures.values()] == ["line", "line", "donut"]
-    assert len(run.figures["F2"].title) == 120
-
-    # Several numeric columns become several series, and bars stack.
-    stacked = await run.make_figure(
-        "S1",
-        "stacked_bar",
-        "Date",
-        ["Debt held by the public", "Intragovernmental holdings"],
-        table="us public debt, 2026-10-10  to 2026-10-14",
-    )
-    bars = run.figures[str(stacked["figure"])]
-    assert bars.title == "US public debt, 2026-10-10 to 2026-10-14"
-    assert render_png(bars).startswith(b"\x89PNG")
-    # A placed figure counts as citing the evidence its table came with.
-    assert [f.id for f in run.figures_in("See ![a](F4) and ![b]( F1 ).")] == [
-        "F4",
-        "F1",
-    ]
-    assert run.unknown_figures("![x](F1) ![y](F9) ![z](https://a.test/b.png)") == {"F9"}
-    assert [r.id for r in run.references("Chart: ![Debt](F1)")] == ["S1"]
-    assert run.references("No chart, no citation.") == ()
-    # The per-answer limit counts this run's figures.
-    assert "limit on figures for one answer" in str(
-        (await run.make_figure("S1", "bar", "Date", [TOTAL]))["error"]
-    )
-
-    limited = Research(
-        Settings(limits=Limits(max_figures=1)),
-        SourceRegistry([TREASURY]),
-        fetcher,
-        "debt",
-        now=NOW,
-        datasets=run.datasets,
-        figures=run.figures,
-    )
-    # Data from an earlier turn can still be drawn, and IDs continue.
-    assert (await limited.make_figure("S1", "area", "Date", [TOTAL]))["figure"] == "F5"
-    assert "limit" in str(
-        (await limited.make_figure("S1", "scatter", "Date", [TOTAL]))["error"]
-    )
-
-
-def test_chart_kinds_follow_the_columns_they_are_given():
-    stories = Table(
-        name="Stories",
-        columns=({"name": "Story"}, {"name": "Points"}, {"name": "Topic"}),
-        rows=(("A" * 60, 30, "ai"), ("Short", 10, "web"), (None, 5, "ai")),
-    )
-
-    def draw(table=stories, **recipe):
-        figure = Figure.model_validate(
-            {
-                "id": "F1",
-                "title": "T",
-                "source_id": "s",
-                "evidence_ids": ("S1",),
-                "table": table,
-                "kind": "line",
-            }
-            | recipe
-        )
-        check_figure(figure)
-        return render_png(figure)
-
-    # Every kind draws from named columns: sideways bars, split series, parts.
-    pictures = [
-        draw(kind="bar", x="Story", y=["Points"]),
-        draw(kind="bar", x="Story", y=["Points"], series="Topic"),
-        draw(kind="stacked_bar", x="Points", y=["Points"], series="Topic"),
-        draw(kind="donut", x="Topic", y=["Points"]),
-        draw(kind="scatter", x="Points", y=["Points"], log_scale=True),
-        draw(kind="area", x="Points", y=["Points", "Points"][:1]),
-    ]
-    assert all(picture.startswith(b"\x89PNG") for picture in pictures)
-    assert len(set(pictures)) == len(pictures)
-    for recipe, text in (
-        ({"kind": "line", "x": "Story", "y": ["Points"]}, "Use bar for categories"),
-        ({"x": "Points", "y": ["Story"]}, "is not numeric"),
-    ):
-        with pytest.raises(ValueError, match=text):
-            draw(**recipe)
-
-    many = Table(
-        name="Many",
-        columns=({"name": "K"}, {"name": "V", "unit": "%"}),
-        rows=tuple((f"k{i}", i) for i in range(70)),
-    )
-    for kind in ("bar", "donut"):
-        with pytest.raises(ValueError, match="bars|donut"):
-            draw(many, kind=kind, x="K", y=["V"])
-    timed = Table(
-        name="Timed",
-        columns=(
-            {"name": "When", "kind": "time"},
-            {"name": "Paid", "unit": "USD"},
-            {"name": "Owed", "unit": "USD"},
-        ),
-        rows=(("2026-01-01", 1, 4), ("2026-01-02T06:00:00+00:00", None, 5)),
-    )
-    assert draw(timed, kind="line", x="When", y=["Paid", "Owed"]).startswith(b"\x89PNG")
-    assert draw(timed, kind="area", x="When", y=["Paid", "Owed"]).startswith(b"\x89PNG")
-    with pytest.raises(ValueError, match="not a date or time"):
-        draw(
-            timed.model_copy(update={"rows": (("soon", 1, 2),)}),
-            x="When",
-            y=["Paid"],
-        )
-    for bad, text in (
-        (Table(name="x", columns=({"name": "a"}, {"name": "b"}), rows=()), "no rows"),
-        (
-            Table(name="x", columns=({"name": "a"}, {"name": "b"}), rows=((1, None),)),
-            "not numeric|no values",
-        ),
-        (
-            Table(name="x", columns=({"name": "a"}, {"name": "b"}), rows=(("p", 0),)),
-            "above zero",
-        ),
-    ):
-        with pytest.raises(ValueError, match=text):
-            draw(bad, kind="donut" if "zero" in text else "bar", x="a", y=["b"])
-    with pytest.raises(ValidationError, match="unique"):
-        Table(name="x", columns=({"name": "a"}, {"name": "a"}), rows=())
-
-
-@pytest.mark.asyncio
-async def test_sources_are_independent_python_definitions():
-    class Params(Contract):
-        city: str
-
-    @source(
-        id="readings",
-        name="Readings",
-        website="https://example.com/",
-        description="Sensor readings",
-        params=Params,
-    )
-    async def readings(params, context):
-        fetched = await context.get("https://example.com/api?city=" + params.city)
-        rows = tuple((f"r{i}", i) for i in range(30))
-        table = Table(
-            name="Readings", columns=({"name": "Id"}, {"name": "Value"}), rows=rows
-        )
-        return SourceResult(
-            [
-                Record(
-                    "Readings for " + params.city, fetched.url, "30 readings", fetched
-                )
-            ],
-            # Anything that is not a table is ignored rather than drawn.
-            (table, "not a table"),  # ty: ignore[invalid-argument-type]
-        )
-
-    assert readings.source.capabilities == ("query",)
-    with pytest.raises(ConfigurationError, match="unique"):
-        Toolkit([readings, readings])
-    toolkit = Toolkit([readings])
-    fetcher = api_fetcher({})
-    run = Research(
-        Settings(),
-        SourceRegistry([readings.source]),
-        fetcher,
-        "x",
-        now=NOW,
-        toolkit=toolkit,
-    )
-    reply = await run.query_source("readings", {"city": "Oslo"})
-    assert reply["chartable"] == [
-        {
-            "evidence_id": "S1",
-            "tables": [
-                {
-                    "table": "Readings",
-                    "rows": 30,
-                    "columns": [
-                        {"name": "Id", "kind": "text"},
-                        {"name": "Value", "kind": "number"},
-                    ],
-                }
-            ],
-        }
-    ]
-    # A new source's table is charted like any built-in one.
-    made = await run.make_figure("S1", "bar", "Id", ["Value"])
-    figure = run.figures[str(made["figure"])]
-    assert figure.source_id == "readings" and figure.title == "Readings"
-
-    # The same source is not queryable without its implementation.
-    plain = Research(
-        Settings(), SourceRegistry([readings.source]), fetcher, "x", now=NOW
-    )
-    await plain.query_source("readings", {"city": "Oslo"})
-    assert any("not queryable" in note for note in plain.limitations)
-
-
-@pytest.mark.asyncio
-async def test_query_source_constraints_and_failures():
-    registry = SourceRegistry([SOURCE, HN, TREASURY])
-    fetcher = api_fetcher({"hits": []})
-
-    run = Research(Settings(), registry, fetcher, "news", now=NOW)
-    await run.query_source("fixture", {})
-    await run.query_source("missing", {})
-    assert fetcher.get.await_count == 0
-    assert any("not queryable" in note for note in run.limitations)
-    reply = await run.query_source("hacker-news")
-    assert any("returned no records" in note for note in run.limitations)
-    assert "chartable" not in reply and not run.datasets
-
-    # A feed request for a queryable source explains which tool applies.
-    feeds = Research(Settings(), registry, fetcher, "news", now=NOW)
-    await feeds.research(["hacker-news"], [], [], "recent")
-    assert any("query_source" in note for note in feeds.limitations)
-
-    # A named-publication constraint set by research stays in force.
-    named = Research(Settings(), registry, fetcher, "only fixture", now=NOW)
-    fetcher.get.side_effect = None
-    fetcher.get.return_value = page(feed(entry()))
-    await named.research(["fixture"], [], ["Fixture News"], "any")
-    count = fetcher.get.await_count
-    await named.query_source("hacker-news")
-    assert fetcher.get.await_count == count and named.selected == ["fixture"]
-    assert named.window is not None and named.window.label == "any"
-
-    limited = Research(
-        Settings(limits=Limits(max_sources=1)), registry, api_fetcher({}), "x", now=NOW
-    )
-    await limited.query_source("hacker-news")
-    await limited.query_source("us-treasury", {"dataset": "debt"})
-    assert limited.selected == ["hacker-news"]
-    assert any("Source limit reached" in note for note in limited.limitations)
-
-    for body in ("not json", "[1, 2]"):
-        broken = AsyncMock()
-        broken.get.return_value = page(body, "https://hn.algolia.com/x", "text/plain")
-        failed = Research(Settings(), registry, broken, "x", now=NOW)
-        await failed.query_source("hacker-news")
-        assert any("unexpected response" in note for note in failed.limitations)
-
-
 def test_import_does_not_warn_about_optional_socks_support():
     import subprocess
     import sys
@@ -1388,108 +837,6 @@ def test_reading_an_article_already_listed_is_a_finished_step():
         "failed",
         "Nothing new",
     )
-
-
-def bls_fetcher(body):
-    fetcher = AsyncMock()
-    calls = []
-
-    async def get(url, **options):
-        calls.append((url, options))
-        return page(json.dumps(body), url, "application/json")
-
-    fetcher.get.side_effect = get
-    return fetcher, calls
-
-
-def bls_months(*values):
-    return {
-        "status": "REQUEST_SUCCEEDED",
-        "Results": {
-            "series": [
-                {
-                    "data": [
-                        {
-                            "year": year,
-                            "period": period,
-                            "value": value,
-                            "footnotes": notes,
-                        }
-                        for year, period, value, notes in values
-                    ]
-                }
-            ]
-        },
-    }
-
-
-@pytest.mark.asyncio
-async def test_bls_returns_a_monthly_series_and_a_computed_change():
-    from sourcesift.builtin import bls
-
-    registry = SourceRegistry([bls.source])
-    body = bls_months(
-        ("2026", "M09", "4.2", [{"code": "P", "text": "preliminary"}]),
-        ("2026", "M08", "4.1", [{}]),
-        ("2025", "M13", "4.0", [{}]),  # an annual average, not a month
-        ("2025", "M09", "bad", [{}]),
-    )
-    fetcher, calls = bls_fetcher(body)
-    run = Research(Settings(), registry, fetcher, "x", now=NOW)
-    reply: Any = await run.query_source("bls", {"series": "unemployment-rate"})
-    url, options = calls[0]
-    assert url == (
-        "https://api.bls.gov/publicAPI/v2/timeseries/data/LNS14000000"
-        "?startyear=2021&endyear=2026"
-    )
-    # The documented API host is called although its robots.txt bars crawlers.
-    assert options == {"robots": False}
-    (evidence,) = reply["evidence"]
-    assert (
-        evidence["title"] == "US unemployment rate, seasonally adjusted (as of 2026-09)"
-    )
-    assert "Latest: 2026-09: 4.2% (preliminary)." in evidence["text"]
-    assert evidence["published_at"] is None
-    (table,) = run.datasets["S1"].tables
-    assert table.rows == (("2026-08-01", 4.1), ("2026-09-01", 4.2))
-    assert [c.name for c in table.columns] == ["Month", "Unemployment rate"]
-
-    # A price index adds the change from the same month a year earlier, and
-    # asks for one more year so the first month shown has one.
-    prices = bls_months(
-        ("2026", "M02", "330", [{}]),
-        ("2026", "M01", "324.0", [{}]),
-        ("2025", "M01", "300.0", [{}]),
-    )
-    fetcher, calls = bls_fetcher(prices)
-    run = Research(Settings(), registry, fetcher, "x", now=NOW)
-    second: Any = await run.query_source(
-        "bls", {"series": "consumer-prices", "years": 1}
-    )
-    assert "startyear=2024&endyear=2026" in calls[0][0]
-    (table,) = run.datasets["S1"].tables
-    assert table.rows == (
-        ("2025-01-01", 300.0, None),
-        ("2026-01-01", 324.0, 8.0),
-        ("2026-02-01", 330.0, None),
-    )
-    assert "2026-01: 324 (+8.00% from a year earlier)" in second["evidence"][0]["text"]
-    assert table.columns[2].name == "12-month change" and table.columns[2].unit == "%"
-
-    for broken, problem in (
-        (
-            {"status": "REQUEST_NOT_PROCESSED", "message": ["daily threshold reached"]},
-            "refused the request: daily threshold",
-        ),
-        (bls_months(), "no monthly values"),
-    ):
-        fetcher, _ = bls_fetcher(broken)
-        failed = Research(Settings(), registry, fetcher, "x", now=NOW)
-        refused: Any = await failed.query_source("bls", {"series": "nonfarm-payrolls"})
-        assert refused["evidence"] == []
-        assert problem in " ".join(refused["limitations"])
-    invalid = await failed.query_source("bls", {"series": "gdp"})
-    assert "error" in invalid or invalid["limitations"]
 
 
 EUROPE_PMC = {
@@ -1587,16 +934,14 @@ async def test_literature_returns_papers_from_both_indexes_as_evidence():
     from urllib.parse import parse_qs, urlsplit
 
     from sourcesift.artifacts import csl_reference
-    from sourcesift.builtin import literature
 
-    registry = SourceRegistry([literature.source])
+    registry = SourceRegistry([LITERATURE])
     fetcher, calls = literature_fetcher()
-    run = Research(
-        Settings(), registry, fetcher, "check a claim", toolkit=Toolkit([literature])
+    run = Research(Settings(), registry, fetcher, "check a claim")
+    reply: Any = await run.search_papers(
+        "What is the impact of satellites on astronomy?"
     )
-    reply: Any = await run.query_source(
-        "literature", {"query": "What is the impact of satellites on astronomy?"}
-    )
+    assert run.searched == ["literature"] and run.selected == []
     # Both are documented public APIs, so robots.txt is not consulted for them.
     assert [options for _, options in calls] == [{"robots": False}] * 2
     asked = [parse_qs(urlsplit(url).query) for url, _ in calls]
@@ -1661,16 +1006,12 @@ async def test_literature_returns_papers_from_both_indexes_as_evidence():
 async def test_literature_narrows_sorted_searches_and_looks_up_one_paper():
     from urllib.parse import parse_qs, urlsplit
 
-    from sourcesift.builtin import literature
-
-    registry = SourceRegistry([literature.source])
+    registry = SourceRegistry([LITERATURE])
 
     async def ask(params, **bodies):
         fetcher, calls = literature_fetcher(**bodies)
-        run = Research(
-            Settings(), registry, fetcher, "x", toolkit=Toolkit([literature])
-        )
-        reply: Any = await run.query_source("literature", params)
+        run = Research(Settings(), registry, fetcher, "x")
+        reply: Any = await run.search_papers(**params)
         return reply, [parse_qs(urlsplit(url).query) for url, _ in calls]
 
     # Established reviews: every distinctive word in the title or abstract, most
@@ -1729,38 +1070,31 @@ async def test_literature_narrows_sorted_searches_and_looks_up_one_paper():
         "Europe PMC: HTTP 503. arXiv: timed out." in n for n in reply["limitations"]
     )
     reply, asked = await ask({"query": "ab"})
-    assert "Invalid params for literature" in reply["error"] and asked == []
+    assert "Invalid search" in reply["error"] and asked == []
 
 
 @pytest.mark.asyncio
-async def test_a_request_limited_to_named_publications_can_still_search_papers():
-    from sourcesift.builtin import literature
-
-    toolkit = Toolkit([literature, hacker_news])
-    registry = SourceRegistry([SOURCE, literature.source, hacker_news.source])
+async def test_papers_can_be_searched_under_a_named_publication_or_switched_off():
     fetcher, calls = literature_fetcher()
-    run = Research(Settings(), registry, fetcher, "x", toolkit=toolkit)
+    run = Research(Settings(), SourceRegistry([SOURCE, LITERATURE]), fetcher, "x")
     run.window = make_window("recent", Settings(), run.now)
     run.only = (SOURCE.name,)
-    # Another outlet's data would be a substitute for the named one; research
-    # papers are read alongside it.
-    refused: Any = await run.query_source("hacker-news", {})
-    assert refused["evidence"] == [] and calls == []
-    assert (
-        "A source outside the requested publications was skipped."
-        in refused["limitations"]
-    )
-    reply: Any = await run.query_source("literature", {"query": "satellites"})
+    # Research papers are read alongside a named outlet, not in place of it.
+    reply: Any = await run.search_papers("satellites")
     assert len(reply["evidence"]) == 5
+    # Switched off for the conversation, nothing is requested.
+    fetcher, calls = literature_fetcher()
+    off = Research(Settings(), SourceRegistry([SOURCE]), fetcher, "x")
+    none: Any = await off.search_papers("satellites")
+    assert none["evidence"] == [] and calls == []
+    assert any("switched off" in note for note in none["limitations"])
 
 
 @pytest.mark.asyncio
 async def test_literature_recovers_from_an_empty_strict_search_and_a_timeout():
     from urllib.parse import parse_qs, urlsplit
 
-    from sourcesift.builtin import literature
-
-    registry = SourceRegistry([literature.source])
+    registry = SourceRegistry([LITERATURE])
     empty = {"resultList": {"result": []}}
 
     async def ask(params, replies):
@@ -1775,10 +1109,8 @@ async def test_literature_recovers_from_an_empty_strict_search_and_a_timeout():
             return page(json.dumps(reply), url, "application/json")
 
         fetcher.get.side_effect = get
-        run = Research(
-            Settings(), registry, fetcher, "x", toolkit=Toolkit([literature])
-        )
-        reply: Any = await run.query_source("literature", params)
+        run = Research(Settings(), registry, fetcher, "x")
+        reply: Any = await run.search_papers(**params)
         return reply, asked
 
     # A year or a common word is never required of a paper's title or abstract.

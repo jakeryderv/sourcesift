@@ -1,23 +1,18 @@
 """Shared async application with a synchronous convenience method."""
 
 import asyncio
-from collections.abc import Sequence
 from pathlib import Path
-from typing import BinaryIO
 
 from pydantic import ValidationError
 
-from sourcesift.agents.runtime import run_agent, validate_model_access
-from sourcesift.builtin import BUILTIN_CATALOG, builtin_toolkit
+from sourcesift.agents.runtime import check_prompt, run_agent, validate_model_access
 from sourcesift.core.config import Settings, load_settings
-from sourcesift.core.context import prepare_request
 from sourcesift.core.session import Session
 from sourcesift.core.store import ConversationInfo, SessionStore
 from sourcesift.errors import ConfigurationError, InputError
-from sourcesift.extend import DataSource, Toolkit
 from sourcesift.models import Request, Result
 from sourcesift.news import News, NewsDesk
-from sourcesift.sources import Source, SourceRegistry
+from sourcesift.sources import BUILTIN_CATALOG, Source, SourceRegistry
 
 
 class SourceSift:
@@ -49,12 +44,9 @@ class SourceSift:
             )
         )
 
-        self.toolkit = builtin_toolkit()
         self._desk: NewsDesk | None = None
         if any("query" in s.capabilities for s in self.settings.sources.custom):
-            raise ConfigurationError(
-                "A live data source is defined in Python, not in configuration."
-            )
+            raise ConfigurationError("A configured source must offer a feed.")
         catalog = SourceRegistry((*BUILTIN_CATALOG, *self.settings.sources.custom))
         disabled = set(self.settings.sources.disabled)
         if disabled - {source.id for source in catalog.list()}:
@@ -67,30 +59,18 @@ class SourceSift:
         """Add a definition for future runs; duplicate identities are rejected.
 
         Call before starting requests. Each run snapshots the immutable registry.
-        A live data source is registered with ``register`` instead.
         """
         if "query" in source.capabilities:
-            raise ConfigurationError("Register a live data source with register().")
+            raise ConfigurationError("A registered source must offer a feed.")
         self.registry = SourceRegistry((*self.registry.list(), source))
-
-    def register(self, item: DataSource) -> None:
-        """Add a data source defined with ``sourcesift.extend.source``.
-
-        Call before starting requests. This interface is new and may change.
-        Extensions are trusted Python running in this process.
-        """
-        registry = SourceRegistry((*self.registry.list(), item.source))
-        self.toolkit = Toolkit([*self.toolkit.sources.values(), item])
-        self.registry = registry
 
     def session(
         self,
         *,
-        files: Sequence[str | Path] = (),
         save: bool | None = None,
         resume: bool | str = False,
     ) -> Session:
-        """Create an independent conversation with snapshotted context.
+        """Create an independent conversation.
 
         It stays in memory unless ``save`` is true or ``[sessions].save`` is set.
         ``resume=True`` continues the most recently saved conversation, and
@@ -99,8 +79,6 @@ class SourceSift:
         return Session(
             self.settings,
             self.registry,
-            toolkit=self.toolkit,
-            files=files,
             save=self.settings.sessions.save if save is None else save,
             resume=resume,
             news=self.news,
@@ -128,15 +106,11 @@ class SourceSift:
         self,
         request: str | Request,
         *,
-        files: Sequence[str | Path] = (),
-        stdin: BinaryIO | None = None,
         artifacts: bool = False,
     ) -> Result:
-        """Run one request with optional files and an explicitly supplied input stream.
+        """Run one request; no previous run's conversation is retained.
 
-        No previous run's context or conversation is retained. The SDK never reads
-        process stdin implicitly. Use Request for labeled context or plain output.
-        ``artifacts`` lets the model write documents, returned in
+        Use Request for plain output. ``artifacts`` lets the model write documents, returned in
         ``Result.artifacts``; nothing is written to disk.
         """
         try:
@@ -144,12 +118,11 @@ class SourceSift:
         except ValidationError:
             raise InputError("Provide a nonempty prompt.") from None
         validate_model_access(self.settings)
-        prepared = prepare_request(parsed, self.settings, files=files, stdin=stdin)
+        check_prompt(parsed.prompt, self.settings)
         return await run_agent(
-            prepared,
+            parsed,
             self.settings,
             self.registry,
-            toolkit=self.toolkit,
             artifacts=artifacts,
             news=self.news,
         )
@@ -158,8 +131,6 @@ class SourceSift:
         self,
         request: str | Request,
         *,
-        files: Sequence[str | Path] = (),
-        stdin: BinaryIO | None = None,
         artifacts: bool = False,
     ) -> Result:
         """Run from an ordinary script; use await run() inside an active event loop."""
@@ -171,6 +142,4 @@ class SourceSift:
             raise InputError(
                 "run_sync() cannot run inside an event loop; use await app.run(...)."
             )
-        return asyncio.run(
-            self.run(request, files=files, stdin=stdin, artifacts=artifacts)
-        )
+        return asyncio.run(self.run(request, artifacts=artifacts))

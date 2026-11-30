@@ -33,7 +33,7 @@ async def evaluate(case: dict, output: Path) -> dict:
             super().__init__(*args, **kwargs)
             captured.append(self)
 
-    settings = load_settings(overrides={"context": {"files": []}})
+    settings = load_settings()
     prompt = (
         f"Read this report from {case['outlet']} and set its claims beside the "
         f"research literature.\n- {case['outlet']}: {case['url']}"
@@ -52,7 +52,7 @@ async def evaluate(case: dict, output: Path) -> dict:
         evidence = [item for run in captured for item in run.evidence.values()]
         papers = [item for item in evidence if item.kind == "paper"]
         cited = [ref for ref in result.references if ref.kind == "paper"]
-        searches = [step for step in result.steps if step.tool == "query_source"]
+        searches = [step for step in result.steps if step.tool == "search_papers"]
         study = case["study"]
         row |= {
             "read": any(ref.kind == "article" for ref in result.references),

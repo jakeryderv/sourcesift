@@ -35,13 +35,6 @@ class AgentSettings(Contract):
         return value
 
 
-class ContextSettings(Contract):
-    """Ordered background files, resolved relative to their configuration file."""
-
-    files: tuple[Path, ...] = ()
-    instructions_file: Path | None = None
-
-
 class ArtifactsSettings(Contract):
     """Where artifacts are saved on request; the platform default if unset."""
 
@@ -77,7 +70,6 @@ class Limits(Contract):
     """Request and session limits. Byte limits count UTF-8 data, not model tokens."""
 
     max_input_bytes: int = Field(default=131072, ge=1, le=10485760)
-    max_context_files: int = Field(default=16, ge=0, le=256)
     timeout_seconds: float = Field(default=240, gt=0, le=600, allow_inf_nan=False)
     max_output_tokens: int = Field(default=8192, ge=1, le=32768)
     max_model_requests: int = Field(default=10, ge=1, le=20)
@@ -85,7 +77,6 @@ class Limits(Contract):
     max_sources: int = Field(default=3, ge=1, le=16)
     max_items: int = Field(default=30, ge=1, le=100)
     max_items_per_source: int = Field(default=10, ge=1, le=30)
-    max_figures: int = Field(default=4, ge=0, le=12)
     max_artifact_chars: int = Field(default=40000, ge=1000, le=200000)
     max_articles: int = Field(default=6, ge=0, le=30)
     max_http_requests: int = Field(default=24, ge=1, le=100)
@@ -102,7 +93,6 @@ class Settings(Contract):
     """Resolved application settings shared by the SDK and CLI."""
 
     agent: AgentSettings = Field(default_factory=AgentSettings)
-    context: ContextSettings = Field(default_factory=ContextSettings)
     limits: Limits = Field(default_factory=Limits)
     artifacts: ArtifactsSettings = Field(default_factory=ArtifactsSettings)
     sessions: SessionsSettings = Field(default_factory=SessionsSettings)
@@ -176,18 +166,6 @@ def load_settings(
         raise ConfigurationError(
             "Use OPENROUTER_API_KEY or an SDK override for credentials."
         )
-    context = data.get("context")
-    if isinstance(context, dict) and isinstance(context.get("instructions_file"), str):
-        context["instructions_file"] = str(
-            path.parent / Path(context["instructions_file"]).expanduser()
-        )
-    if isinstance(context, dict) and isinstance(context.get("files"), list):
-        context["files"] = [
-            str(path.parent / Path(item).expanduser())
-            if isinstance(item, str)
-            else item
-            for item in context["files"]
-        ]
     for section in ("artifacts", "sessions"):
         table = data.get(section)
         if isinstance(table, dict) and isinstance(table.get("directory"), str):

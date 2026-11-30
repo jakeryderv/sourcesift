@@ -1,8 +1,8 @@
 # API reference
 
-The SDK supports independent requests with supplied context, source definitions,
-and bounded research. Executable plugin discovery in the [design](../design.md)
-remains planned.
+The web app is the main way to use SourceSift. The Python interface below is
+what the web app and `ssift ask` are built on. It is small and may change before
+1.0; everything not listed here is internal.
 
 ::: sourcesift
     options:
@@ -11,35 +11,27 @@ remains planned.
         - Session
         - SessionEvent
         - Request
-        - ContextDocument
-        - Reference
-        - ResearchWindow
-        - Source
-        - SourceRegistry
-        - SourcesSettings
         - Result
-        - Usage
-        - Figure
-        - Table
-        - Column
-        - render_png
+        - Reference
         - Artifact
+        - News
+        - Story
+        - Source
         - artifact_from_answer
         - render_qmd
         - save_artifacts
         - ConversationInfo
         - Settings
         - AgentSettings
-        - ContextSettings
         - Limits
         - ArtifactsSettings
         - SessionsSettings
+        - SourcesSettings
         - load_settings
         - SourceSiftError
         - ConfigurationError
         - InputError
         - ModelError
-        - hello
 
 ::: sourcesift.export
     options:

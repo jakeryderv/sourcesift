@@ -69,7 +69,7 @@ function linkCitations(root) {
 }
 
 function setRendered(node, html) {
-  // Rendered by the server: raw HTML escaped, and only figures as images.
+  // Rendered by the server: raw HTML escaped and no images.
   node.innerHTML = html;
   linkCitations(node);
 }
@@ -283,7 +283,7 @@ function showArtifact(id, version) {
       toast("Markdown copied");
     }));
     const save = el("button", { type: "button", class: "ghost" }, "Download");
-    save.title = "A zip with the Quarto file, its references, and its figures";
+    save.title = "A zip with the Quarto file and its references";
     save.addEventListener("click", () => act(save, async () => { await download(artifact, "zip"); toast("Downloaded"); }));
     tools.append(copy);
     // Files are made from the latest version only.

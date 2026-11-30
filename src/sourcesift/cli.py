@@ -28,7 +28,7 @@ from sourcesift.models import Result
 
 app = App(
     name="ssift",
-    help="Research registered sources and analyze supplied text with SourceSift.",
+    help="Read science news and set it beside the research literature.",
     version=lambda: version("sourcesift"),
     exit_on_error=False,
     print_error=False,
@@ -56,13 +56,6 @@ def render_result(result: Result, output_format: Literal["markdown", "plain"]) -
             f"Retrieved from: {ref.retrieved_from}"
             for ref in result.references
         )
-    if result.figures:
-        # The terminal lists figures; --artifact saves their pictures.
-        text += "\n\nFigures:\n" + "\n".join(
-            f"- {figure.id}: {figure.title} ({figure.kind.replace('_', ' ')} chart) "
-            f"[{figure.evidence_ids[0]}]"
-            for figure in result.figures
-        )
     if result.artifacts:
         text += "\n\nArtifacts:\n" + "\n".join(
             f"- {item.id}: {item.title}" for item in result.artifacts
@@ -76,7 +69,6 @@ def render_result(result: Result, output_format: Literal["markdown", "plain"]) -
 def ask(
     prompt: str,
     *,
-    file: Annotated[list[Path] | None, Parameter(name=("--file", "-f"))] = None,
     config: Path | None = None,
     model: str | None = None,
     reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"]
@@ -86,18 +78,17 @@ def ask(
     artifact: bool = False,
     debug: bool = False,
 ) -> None:
-    """Run a request with optional files and piped UTF-8 stdin.
+    """Run one request and print the answer with its references.
 
     Parameters:
         prompt: The task to perform.
-        file: Context file; repeat for multiple files.
         config: TOML file; overrides SOURCESIFT_CONFIG and the user default.
         model: OpenRouter provider/model ID.
         reasoning_effort: Optional reasoning effort supported by the selected model.
         format: Answer format, Markdown by default.
         json: Print one JSON object with the answer, references, notes, and usage.
         artifact: Also save the result as an artifact: a Quarto document with
-            its references and figures, in a new folder of the artifacts directory.
+            its references, in a new folder of the artifacts directory.
         debug: On a model failure, also print the raw provider response to stderr.
     """
     overrides = {}
@@ -110,11 +101,8 @@ def ask(
         request = Request(prompt=prompt, output_format=format)
     except ValidationError:
         raise InputError("Provide a nonempty prompt.") from None
-    stdin = None if sys.stdin.isatty() else sys.stdin.buffer
     try:
-        result = SourceSift(settings).run_sync(
-            request, files=file or (), stdin=stdin, artifacts=artifact
-        )
+        result = SourceSift(settings).run_sync(request, artifacts=artifact)
     except ModelError as exc:
         if debug and exc.detail:
             print(f"ssift: provider detail: {exc.detail}", file=sys.stderr)
@@ -128,7 +116,7 @@ def ask(
         # A document the model wrote is saved as written; otherwise the answer is kept.
         written = result.artifacts or (artifact_from_answer(request.prompt, result),)
         folder = new_artifact_folder(settings.artifacts.directory, written[0].title)
-        for path in save_artifacts(folder, written, result.references, result.figures):
+        for path in save_artifacts(folder, written, result.references):
             # stderr keeps the path out of piped answers.
             print(f"ssift: artifact saved to {path}", file=sys.stderr)
     sys.stdout.flush()
@@ -161,7 +149,6 @@ def main() -> None:
 @app.command
 def web(
     *,
-    file: Annotated[list[Path] | None, Parameter(name=("--file", "-f"))] = None,
     config: Path | None = None,
     model: str | None = None,
     reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"]
@@ -171,13 +158,12 @@ def web(
     port: int = 0,
     browser: bool = True,
 ) -> None:
-    """Open the research chat as a local web page with saved conversations.
+    """Open the science news and research chat as a local web page.
 
     The server listens on this computer only and stops with Ctrl+C. Conversations
     and their artifacts are saved in the sessions directory unless --no-save is given.
 
     Parameters:
-        file: Context file loaded at session start; repeat for multiple files.
         save: Save each conversation after each completed turn; --no-save keeps
             them in memory only.
         continue_: Open the most recently saved conversation first.
@@ -214,7 +200,6 @@ def web(
         SourceSift(settings),
         token=token,
         hosts=(f"127.0.0.1:{port}", f"localhost:{port}"),
-        files_=[str(path) for path in file or ()],
         save=save,
         resume=continue_,
     )

@@ -63,14 +63,11 @@ def describe_call(
         if isinstance(only, list) and only:
             lines.append("Limited to: " + ", ".join(_short(o, 60) for o in only))
         lines.append(f"Date window: {_short(arguments.get('window', 'recent'), 20)}")
-    elif tool == "query_source":
-        name = _listing(_names(registry, [arguments.get("source_id", "a source")]))
-        title = f"Getting data from {name}"
-        if arguments.get("source_id") == "literature":
-            title = "Searching research papers"
-        params = arguments.get("params")
-        if isinstance(params, dict):
-            lines += [f"{_short(k, 40)}: {_short(v, 80)}" for k, v in params.items()]
+    elif tool == "search_papers":
+        title = "Searching research papers"
+        for key in ("query", "kind", "order", "since_year"):
+            if arguments.get(key):
+                lines.append(f"{key}: {_short(arguments[key], 80)}")
     elif tool == "science_news":
         title = "Scanning science news"
         if arguments.get("topic"):
@@ -82,17 +79,6 @@ def describe_call(
         except RetrievalError:
             title = "Reading an article"
         lines.append(_short(url))
-    elif tool == "make_figure":
-        kind = _short(arguments.get("kind", ""), 20).replace("_", " ")
-        title = f"Drawing a {kind} chart".replace("  ", " ")
-        for key in ("x", "y", "series", "table", "period", "since", "top"):
-            if arguments.get(key):
-                lines.append(f"{key}: {_short(arguments[key], 80)}")
-    elif tool == "read_table":
-        title = "Reading rows of a table"
-        for key in ("table", "columns", "period", "combine", "since", "top"):
-            if arguments.get(key) and (key != "combine" or arguments.get("period")):
-                lines.append(f"{key}: {_short(arguments[key], 80)}")
     elif tool == "write_artifact":
         revising = bool(str(arguments.get("artifact_id", "")).strip())
         title = "Revising an artifact" if revising else "Writing an artifact"
@@ -115,10 +101,7 @@ def describe_result(
         return "failed", "No result", (_short(content),)
     if content.get("error"):
         return "failed", _short(content["error"]), ()
-    if tool == "read_table":
-        count = content.get("total_rows")
-        return "done", f"{count} row{'' if count == 1 else 's'}", ()
-    if tool in {"make_figure", "write_artifact"}:
+    if tool == "write_artifact":
         return "done", _short(content.get("title", "")), ()
     lines = []
     fresh = 0

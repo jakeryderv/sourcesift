@@ -6,7 +6,11 @@ fields. Both are public and need no key. Only what an index returns is read:
 a paper's details and abstract, never its full text.
 """
 
+import json
+import math
 import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import urlencode
@@ -14,9 +18,7 @@ from urllib.parse import urlencode
 import feedparser
 from pydantic import Field
 
-from sourcesift.builtin.common import json_object, number, one_line
 from sourcesift.contract import Contract
-from sourcesift.extend import FetchContext, Record, SourceResult, source
 from sourcesift.retrieval.http import Page
 from sourcesift.retrieval.parsing import plain_text
 from sourcesift.retrieval.urls import RetrievalError
@@ -76,6 +78,48 @@ _COMMON = frozenset(
         "with",
     }
 )
+
+
+@dataclass(frozen=True)
+class Paper:
+    """One paper as an index describes it, with the page it was read from.
+
+    ``text`` is what the model reads: the paper's details and its abstract.
+    ``limitations`` are shown with every citation of the paper.
+    """
+
+    title: str
+    url: str
+    text: str
+    page: Page
+    author: str | None = None
+    published_at: datetime | None = None
+    publisher: str | None = None
+    limitations: tuple[str, ...] = ()
+
+
+def json_object(page: Page) -> dict[str, object]:
+    try:
+        data = json.loads(page.body)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise RetrievalError("The data service returned an unexpected response.")
+    return data
+
+
+def one_line(value: object, limit: int = 300) -> str:
+    """One bounded line from an untrusted field; absent values become empty."""
+    return " ".join(str(value).split())[:limit] if value is not None else ""
+
+
+def number(value: object) -> float | None:
+    """A finite number from an untrusted field, or None."""
+    try:
+        result = float(str(value).replace(",", ""))
+    except ValueError:
+        return None
+    return result if math.isfinite(result) else None
 
 
 class LiteratureParams(Contract):
@@ -168,10 +212,10 @@ def _europe_pmc_url(
     return _EUROPE_PMC + urlencode(options)
 
 
-def _europe_pmc_records(page: Page, limit: int) -> list[Record]:
+def _europe_pmc_records(page: Page, limit: int) -> list[Paper]:
     listed = json_object(page).get("resultList")
     results = listed.get("result") if isinstance(listed, dict) else None
-    records: list[Record] = []
+    records: list[Paper] = []
     for item in results if isinstance(results, list) else []:
         if not isinstance(item, dict):
             continue
@@ -229,7 +273,7 @@ def _europe_pmc_records(page: Page, limit: int) -> list[Record]:
         if any("retract" in kind.casefold() for kind in types):
             notes.append(_RETRACTED)
         records.append(
-            Record(
+            Paper(
                 title,
                 f"https://doi.org/{doi}"
                 if doi
@@ -239,7 +283,6 @@ def _europe_pmc_records(page: Page, limit: int) -> list[Record]:
                 authors or None,
                 _day(item.get("firstPublicationDate")),
                 publisher=journal or "Europe PMC",
-                kind="paper",
                 limitations=tuple(notes),
             )
         )
@@ -269,8 +312,8 @@ def _arxiv_url(params: LiteratureParams, limit: int) -> str | None:
     )
 
 
-def _arxiv_records(page: Page, since_year: int | None, limit: int) -> list[Record]:
-    records: list[Record] = []
+def _arxiv_records(page: Page, since_year: int | None, limit: int) -> list[Paper]:
+    records: list[Paper] = []
     for entry in feedparser.parse(page.body).entries:
         match = re.fullmatch(
             r"https?://arxiv\.org/abs/([\w.\-/]+?)(v\d+)?", str(entry.get("id", ""))
@@ -307,7 +350,7 @@ def _arxiv_records(page: Page, since_year: int | None, limit: int) -> list[Recor
         if not journal:
             notes.append(_PREPRINT)
         records.append(
-            Record(
+            Paper(
                 title,
                 f"https://arxiv.org/abs/{match[1]}",
                 "\n".join(details),
@@ -315,43 +358,31 @@ def _arxiv_records(page: Page, since_year: int | None, limit: int) -> list[Recor
                 authors or None,
                 published,
                 publisher="arXiv",
-                kind="paper",
                 limitations=tuple(notes),
             )
         )
     return records[:limit]
 
 
-@source(
-    id="literature",
-    name="Research literature",
-    website="https://europepmc.org/",
-    aliases=("research papers", "papers", "studies", "Europe PMC", "arXiv search"),
-    description="Research papers and preprints across science, medicine, "
-    "technology, engineering, and mathematics, found in Europe PMC and arXiv: "
-    "title, authors, journal, year, kind of study, citation count, and abstract. "
-    "Use it to find the study a news report describes and what other research "
-    "says. Abstracts only; a search that finds nothing does not show that no "
-    "research exists.",
-    topics=("science", "health", "technology", "research"),
-    geography="International",
-    params=LiteratureParams,
-    api_hosts=("www.ebi.ac.uk", "export.arxiv.org"),
-    literature=True,
-)
-async def literature(params: LiteratureParams, context: FetchContext) -> SourceResult:
-    """Papers matching a query, with the two indexes' results interleaved."""
-    limit = min(context.limit, _PER_SEARCH)
-    found: list[list[Record]] = []
+async def search_papers(
+    params: LiteratureParams, get: Callable[[str], Awaitable[Page]], limit: int
+) -> tuple[list[Paper], list[str]]:
+    """Papers matching a query from both indexes, interleaved, and what went wrong.
+
+    ``get`` fetches one of this module's own index addresses. Raises
+    ``RetrievalError`` when neither index could be searched.
+    """
+    limit = min(limit, _PER_SEARCH)
+    found: list[list[Paper]] = []
     problems: list[str] = []
 
-    async def europe_pmc() -> list[Record]:
+    async def europe_pmc() -> list[Paper]:
         # The service sometimes times out and answers at once when asked again.
-        async def ask(url: str) -> list[Record]:
+        async def ask(url: str) -> list[Paper]:
             try:
-                return _europe_pmc_records(await context.get(url), limit)
+                return _europe_pmc_records(await get(url), limit)
             except RetrievalError:
-                return _europe_pmc_records(await context.get(url), limit)
+                return _europe_pmc_records(await get(url), limit)
 
         records = await ask(_europe_pmc_url(params, limit))
         loose = _europe_pmc_url(params, limit, strict=False)
@@ -365,11 +396,11 @@ async def literature(params: LiteratureParams, context: FetchContext) -> SourceR
                 )
         return records
 
-    async def arxiv() -> list[Record]:
+    async def arxiv() -> list[Paper]:
         url = _arxiv_url(params, limit)
         if url is None:
             return []
-        return _arxiv_records(await context.get(url), params.since_year, limit)
+        return _arxiv_records(await get(url), params.since_year, limit)
 
     answered = 0
     for name, search in (("Europe PMC", europe_pmc), ("arXiv", arxiv)):
@@ -392,4 +423,4 @@ async def literature(params: LiteratureParams, context: FetchContext) -> SourceR
         for records in found
         if position < len(records)
     ]
-    return SourceResult(merged[:limit], notes=tuple(problems))
+    return merged[:limit], problems
