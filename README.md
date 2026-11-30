@@ -1,8 +1,7 @@
 # SourceSift
 
 SourceSift reads science, health, and technology news and sets it beside the
-research literature. It is a local web app, with a one-off CLI and a small
-Python interface.
+research literature. It is a local web app that runs on your own computer.
 
 - **The news, grouped.** The web app opens on recent stories from 21 outlets,
   grouped when several outlets report the same one.
@@ -17,8 +16,7 @@ Every claim carries a reference with its source and date, and missing evidence
 and access failures are disclosed. Papers are read by abstract only. The agent can
 write cited documents that export through [Quarto](https://quarto.org) when it
 is installed. No source needs an API key; a free OpenAlex key
-(`OPENALEX_API_KEY`) is optional and raises its daily limit. The Python interface may change before
-1.0.
+(`OPENALEX_API_KEY`) is optional and raises its daily limit.
 
 ## Project Documentation
 
@@ -26,10 +24,9 @@ is installed. No source needs an API key; a free OpenAlex key
 
 The Markdown documents directly under `docs/` are the maintained project reference:
 
-- [Web app](docs/web.md), [CLI guide](docs/cli.md), [Python interface](docs/sdk.md), and
-  [configuration](docs/configuration.md): current usage and defaults.
+- [Web app](docs/web.md) and [configuration](docs/configuration.md): current
+  usage and defaults.
 - [Research and sources](docs/research.md): retrieval, evidence, and evaluation contracts.
-- [API reference](docs/reference/index.md): source-based reference rendered by MkDocs.
 
 Documents in `docs/capstone/` are archived course material for reference. The
 maintained documents describe the current direction.
@@ -47,23 +44,9 @@ Set `OPENROUTER_API_KEY` securely in your environment, then select a model:
 ```sh
 export SOURCESIFT_MODEL=openai/gpt-6.1-sol
 export SOURCESIFT_REASONING_EFFORT=medium
-ssift web                                      # science news, and chat, in the browser
-ssift ask "What is in science news this week?"
-ssift ask "What are outlets saying about the new asteroid images, and do they agree?"
-ssift ask "How does this report relate to the research? https://example.com/report"
-ssift ask "Check health news" --artifact       # also saves the answer as an artifact
-ssift ask "Check science news" --json | jq .references # one JSON object for other programs
-ssift web --continue                           # reopen the latest saved conversation
-ssift web --no-save                            # keep conversations in memory only
-```
-
-```python
-from sourcesift import SourceSift
-
-app = SourceSift()
-result = app.run_sync("What is in health news this week?")
-print(result.answer)
-# Inside an async application: result = await app.run(...)
+ssift                # science news, and chat, in the browser
+ssift --continue     # reopen the latest saved conversation
+ssift --no-save      # keep conversations in memory only
 ```
 
 In the web app, **Enter** sends and **Shift+Enter** adds a line. Conversations are
@@ -134,7 +117,7 @@ uv build --no-sources
 uv run --locked twine check --strict dist/*
 ```
 
-Tests cover configuration, input boundaries, the Python interface, CLI composition,
+Tests cover configuration, input boundaries, the application core, the command,
 provider transport, and release guardrails. Ordinary tests disable live model calls. Package runtime versions should be read through `importlib.metadata`
 instead of maintaining another hard-coded version in Python source.
 
@@ -147,11 +130,8 @@ uv run --locked --group docs mkdocs serve
 uv run --locked --group docs mkdocs build --strict
 ```
 
-MkDocs builds the maintained Markdown pages and mkdocstrings renders API reference
-content from Google-style docstrings and type annotations. The generated HTML lives
-in ignored `site/`; the reference directives in `docs/reference/` are not expanded
-API Markdown when viewed on GitHub. Add public API members to the reference as they
-are implemented. Archived `docs/capstone/` files are excluded from the site.
+MkDocs builds the maintained Markdown pages into ignored `site/`. Archived
+`docs/capstone/` files are excluded from the site.
 
 CI builds the docs once and uploads a `documentation-site` artifact for preview.
 After a successful push CI run on the current `main` commit, **Deploy docs** publishes

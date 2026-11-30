@@ -1,11 +1,11 @@
 # Web app
 
-`ssift web` opens the research chat as a page in your browser. It is the
-interactive interface: saved conversations, answers with citations,
+`ssift` opens SourceSift as a page in your browser (`ssift web` is the same
+command). It is the whole interface: saved conversations, answers with citations,
 and artifacts you can keep and export.
 
 ```console
-$ ssift web
+$ ssift
 SourceSift is running at http://127.0.0.1:51023/#…
 Press Ctrl+C to stop.
 ```
@@ -18,7 +18,9 @@ The page opens in your default browser. The server stops with Ctrl+C.
 | `--no-browser` | Print the link without opening a browser |
 | `--no-save` | Keep conversations in memory only; by default each is saved |
 | `--continue`, `-c` | Open the most recently saved conversation first |
-| `--model`, `--reasoning-effort`, `--config` | As for [`ssift ask`](cli.md) |
+| `--model` | OpenRouter model ID, overriding `SOURCESIFT_MODEL` and the configuration |
+| `--reasoning-effort` | Reasoning effort, where the model supports it |
+| `--config` | A TOML [configuration](configuration.md) file |
 
 ## The page
 
@@ -130,9 +132,18 @@ The server is for one person on one computer.
 - The page loads nothing from other hosts: no scripts, styles, fonts, or images.
   Raw HTML in a model's answer is shown as text, and no images are shown.
 - Prompts and retrieved text still go to the configured model
-  through OpenRouter, as with `ssift ask`.
+  through OpenRouter.
 
 ## Not yet in the page
 
 Model and reasoning choices are set when starting the server. Files cannot be
 attached.
+
+## When something fails
+
+Set `OPENROUTER_API_KEY` in the environment and choose a model before starting.
+A model failure is shown in the chat with the HTTP status and OpenRouter's own
+short message, for example `(HTTP 404: No endpoints found for …)`; provider
+failures and rate limits are not retried. An invalid option, configuration
+file, or busy port stops the command with a message and exit code 2. Do not put
+API keys in prompts or committed configuration.

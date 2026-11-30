@@ -45,8 +45,8 @@ but `read_article` cannot fetch the full text.
 Feeds are public recent-entry sources, not historical archives. A reachable feed
 does not imply that every linked article is accessible; subscriptions, robots
 restrictions, JavaScript, and extraction failures can limit article access.
-Custom source definitions use the same adapters; see [configuration](configuration.md)
-and [adding an outlet](sdk.md#adding-an-outlet).
+Custom source definitions use the same adapters; see
+[configuration](configuration.md#sources-and-freshness).
 
 ## Science news across outlets
 
@@ -175,9 +175,7 @@ request budget apply to every request.
 ## Artifacts
 
 An artifact is a document the model writes for keeping: a report, a briefing, a
-comparison. In `ssift web` and Python sessions the model has a `write_artifact`
-tool taking a title and Markdown; `ssift ask --artifact` enables it for one
-request. Passing an existing artifact's ID revises it and raises its version.
+comparison. The model has a `write_artifact` tool taking a title and Markdown. Passing an existing artifact's ID revises it and raises its version.
 
 The model has no tool that writes a file or runs code. The application checks
 the text and writes the files itself. An artifact is refused, with the reason

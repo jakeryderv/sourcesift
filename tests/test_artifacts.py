@@ -1,6 +1,5 @@
 """Artifacts are checked text that the application, not the model, writes to disk."""
 
-import io
 import json
 import shutil
 import subprocess
@@ -16,7 +15,6 @@ from sourcesift import (
     Result,
     Settings,
     artifact_from_answer,
-    cli,
     load_settings,
     render_qmd,
     save_artifacts,
@@ -195,40 +193,6 @@ def test_artifacts_directory_is_relative_to_the_config_file(tmp_path):
     config.write_text('[artifacts]\ndirectory = "out"\n', encoding="utf-8")
     assert load_settings(config).artifacts.directory == tmp_path / "out"
     assert Settings().artifacts.directory is None
-
-
-def test_cli_artifact_flag_saves_and_keeps_stdout_clean(monkeypatch, capsys, tmp_path):
-    settings = Settings(artifacts={"directory": tmp_path})
-    asked = {}
-
-    def run_sync(self, request, **options):
-        asked.update(options)
-        return result()
-
-    monkeypatch.setattr(cli.SourceSift, "run_sync", run_sync)
-    monkeypatch.setattr(cli, "load_settings", lambda *args, **kwargs: settings)
-    monkeypatch.setattr(sys, "argv", ["ssift", "ask", "Library news", "--artifact"])
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"")))
-    cli.main()
-    out = capsys.readouterr()
-    # The flag also lets the model write the document itself.
-    assert asked["artifacts"] is True
-    (folder,) = tmp_path.iterdir()
-    assert folder.name.endswith("-library-news")
-    saved = folder / "A1-library-news.qmd"
-    assert "approved** [@S1]" in saved.read_text(encoding="utf-8")
-    assert f"artifact saved to {saved}" in out.err
-    assert "artifact saved" not in out.out and out.out.startswith("The library")
-
-    # A document the model wrote is saved as written, not replaced by the answer.
-    written = artifact("## Findings\n\nApproved [S1].", id="A1", title="Findings")
-    monkeypatch.setattr(
-        cli.SourceSift, "run_sync", lambda *a, **k: result(artifacts=(written,))
-    )
-    cli.main()
-    out = capsys.readouterr()
-    assert "Artifacts:\n- A1: Findings" in out.out
-    assert sum(1 for _ in tmp_path.glob("*/A1-findings.qmd")) == 1
 
 
 @pytest.mark.skipif(shutil.which("quarto") is None, reason="Quarto is not installed")
