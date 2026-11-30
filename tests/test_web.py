@@ -157,6 +157,8 @@ def test_turn_streams_progress_then_a_result(served):
     turn = stream[-1]["turn"]
     assert turn["prompt"] == "front page"
     assert turn["result"]["references"][0]["kind"] == "paper"
+    # A cited paper's preview opens with its abstract, as plain text.
+    assert turn["excerpts"] == {"S1": "An abstract."}
     assert turn["result"]["selected_sources"] == ["literature"]
     # Markdown is rendered; raw HTML is escaped and no image is drawn.
     html = turn["answer_html"]

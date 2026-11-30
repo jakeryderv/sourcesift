@@ -281,3 +281,37 @@ async def test_streamed_drafts_repaired_and_tool_progress(settings, install):
     assert any(e.kind == "step" and e.text == "Thinking…" for e in events)
     assert "could not retrieve" in result.answer
     assert "S999" not in session.turns[0][1].answer
+
+
+@pytest.mark.asyncio
+async def test_excerpts_open_each_evidence_item_for_a_preview(settings):
+    from datetime import UTC, datetime
+
+    from sourcesift.models import Evidence
+
+    session = SourceSift(settings).session()
+
+    def item(key, kind, text):
+        return Evidence(
+            id=key,
+            title="T",
+            url=f"https://example.com/{key}",
+            requested_url="https://example.com/",
+            retrieved_from="https://example.com/",
+            publisher="example.com",
+            retrieved_at=datetime(2026, 1, 1, tzinfo=UTC),
+            kind=kind,
+            text=text,
+        )
+
+    session._state.evidence = {
+        "a": item(
+            "S1", "paper", "Review (2025).\nAuthors: A.\nAbstract: Bees  live\nlong."
+        ),
+        "b": item("S2", "article", "word " * 200),
+        "c": item("S3", "paper", "Journal article (2024).\nNo abstract indexed."),
+    }
+    excerpts = session.excerpts(limit=40)
+    assert excerpts["S1"] == "Bees live long."
+    assert excerpts["S2"].endswith("…") and len(excerpts["S2"]) <= 41
+    assert excerpts["S3"].startswith("Journal article (2024).")

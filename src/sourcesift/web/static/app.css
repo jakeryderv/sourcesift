@@ -185,7 +185,18 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height:
   border-radius: 999px; vertical-align: 1px;
   color: var(--text-secondary); background: var(--surface-2); border-color: transparent;
 }
-.cite:hover { color: var(--text-primary); border-color: var(--text-muted); }
+.cite:hover, .cite[aria-expanded="true"] { color: var(--text-primary); border-color: var(--text-muted); }
+#cite-preview {
+  position: absolute; z-index: 20; width: min(380px, calc(100vw - 16px));
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+  padding: 4px 12px 8px; box-shadow: 0 8px 28px rgb(0 0 0 / .18);
+}
+#cite-preview .item { border-top: 0; }
+#cite-preview .excerpt {
+  margin: 8px 0 0; padding-left: 10px; border-left: 2px solid var(--border);
+  color: var(--text-secondary); overflow-wrap: anywhere;
+}
+#cite-preview button { font-size: 13px; padding: 4px 8px; margin-left: -8px; }
 .error { border-left: 3px solid var(--series-8); padding: 8px 12px; background: var(--surface-1); border-radius: 0 8px 8px 0; }
 
 .turn-foot { display: flex; align-items: center; gap: 2px; margin-top: 10px; margin-left: -8px; }

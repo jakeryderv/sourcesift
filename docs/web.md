@@ -40,8 +40,11 @@ a narrow window the list hides behind the ☰ button.
 - While the agent works, the turn shows what it is doing, one step per lookup
   ("Searching research papers", "Checking NPR, BBC News"). Each step expands to show its parameters and what came back. When the
   answer arrives the list folds into one line, such as "3 steps · 10s".
-- Each numbered citation chip opens the Evidence panel at that reference, with
-  its publisher, kind, dates, and any limitations. The line under an answer
+- Each numbered citation chip opens a preview beside it: the source's title and
+  link, its publisher, kind, dates, any limitations, and the opening of the text
+  that was read (for a paper, of its abstract). **Show in evidence** opens the
+  Evidence panel at that reference; Escape or a click elsewhere closes the
+  preview. The line under an answer
   ("2 sources · 1 note") expands to the same references and the answer's notes.
 - **Copy** puts the answer's Markdown on the clipboard. **Keep as artifact**
   turns the answer into an artifact.
