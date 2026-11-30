@@ -49,14 +49,17 @@ def test_invalid_invocations_exit_2_without_a_traceback(args, message, tmp_path)
 
 
 @pytest.mark.parametrize("command", [[], ["web"]])
-def test_bare_command_and_web_start_the_same_server(monkeypatch, capsys, command):
+def test_bare_command_and_web_start_the_same_server(
+    monkeypatch, capsys, tmp_path, command
+):
     import uvicorn
 
+    from sourcesift import Settings
+
     started = []
+    settings = Settings(sessions={"directory": tmp_path / "data" / "sessions"})
     monkeypatch.setenv("OPENROUTER_API_KEY", "k")
-    monkeypatch.setattr(
-        cli, "load_settings", lambda *a, **k: __import__("sourcesift").Settings()
-    )
+    monkeypatch.setattr(cli, "load_settings", lambda *a, **k: settings)
     monkeypatch.setattr(
         uvicorn.Server, "run", lambda self, sockets: started.append(sockets)
     )
@@ -65,6 +68,14 @@ def test_bare_command_and_web_start_the_same_server(monkeypatch, capsys, command
     assert len(started) == 1
     started[0][0].close()
     assert "SourceSift is running at http://127.0.0.1:" in capsys.readouterr().out
+    # News reports are kept beside the conversations, and nowhere with --no-save.
+    kept = tmp_path / "data" / "news.db"
+    assert kept.is_file()
+    kept.unlink()
+    monkeypatch.setattr(sys, "argv", ["ssift", "--no-browser", "--no-save"])
+    cli.main()
+    started[1][0].close()
+    assert not kept.exists()
 
 
 def test_keyboard_interrupt_exits_130(monkeypatch, capsys):

@@ -12,18 +12,31 @@ import hashlib
 import math
 import re
 from collections import Counter
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from pydantic import Field
 
 from sourcesift.contract import Contract
 from sourcesift.core.config import Settings
+from sourcesift.errors import InputError
+from sourcesift.literature import identifiers
+from sourcesift.newsstore import NewsStore, StoredReport
 from sourcesift.retrieval.http import Fetcher
-from sourcesift.retrieval.parsing import parse_feed
+from sourcesift.retrieval.parsing import parse_article, parse_feed
 from sourcesift.retrieval.urls import RetrievalError
 from sourcesift.sources import Source, SourceRegistry
 
 MAX_STORIES = 80
+# The longest period the news page can show, and the most reports one bulk
+# fetch reads.
+MAX_DAYS = 90
+MAX_FETCH = 300
+# Seconds between two requests to one outlet during a bulk fetch.
+_PAUSE = 1.0
+# Two reports carry the same text when this share of their phrases match.
+_SAME_TEXT = 0.5
 _PER_FEED = 25
 _PARALLEL = 6
 # Two headlines are one story when their wording is at least this similar (0 to 1).
@@ -169,6 +182,11 @@ class Headline(Contract):
     readable: bool = True
     # The feed this headline was read from.
     feed: str = ""
+    # From the news store: whether the report's text is kept, the DOIs and
+    # arXiv numbers its page links, and the outlet whose text it repeats.
+    stored: bool = False
+    studies: tuple[str, ...] = ()
+    same_text_as: str = ""
 
 
 class Story(Contract):
@@ -192,6 +210,68 @@ class News(Contract):
     days: int
     outlets: tuple[str, ...] = ()
     problems: tuple[str, ...] = ()
+    # With a news store: when the feeds were last read into it (None if never),
+    # and how many reports of the period it holds, with and without their text.
+    kept: bool = False
+    refreshed_at: datetime | None = None
+    reports: int = 0
+    with_text: int = 0
+
+
+@dataclass
+class FetchJob:
+    """The progress of one bulk fetch of report text."""
+
+    total: int
+    outlets: int
+    done: int = 0
+    failed: int = 0
+    running: bool = True
+    problems: list[str] = field(default_factory=list)
+
+    def view(self) -> dict[str, object]:
+        return {
+            "total": self.total,
+            "outlets": self.outlets,
+            "done": self.done,
+            "failed": self.failed,
+            "running": self.running,
+            "problems": self.problems[:5],
+        }
+
+
+def _phrases(text: str) -> set[str]:
+    """Four-word runs from the opening of a text, for comparing two reports."""
+    words = re.findall(r"[a-z0-9]+", text[:6000].casefold())
+    return {" ".join(words[n : n + 4]) for n in range(len(words) - 3)}
+
+
+def mark_copies(reports: list[Headline], texts: dict[str, str]) -> list[Headline]:
+    """Mark reports of one story whose text another outlet already carries.
+
+    Outlets often publish one agency's report. The earliest keeps its place and
+    each later one that shares most of its phrases is marked with that outlet's
+    name, so two copies are not read as two independent accounts.
+    """
+    known = [item for item in reports if item.url in texts]
+    known.sort(key=lambda item: item.published_at)
+    phrases = {item.url: _phrases(texts[item.url]) for item in known}
+    copies: dict[str, str] = {}
+    for position, item in enumerate(known):
+        for earlier in known[:position]:
+            if earlier.source_id == item.source_id or earlier.url in copies:
+                continue
+            first, second = phrases[earlier.url], phrases[item.url]
+            shared = len(first & second)
+            if shared and shared / min(len(first), len(second)) >= _SAME_TEXT:
+                copies[item.url] = earlier.source
+                break
+    return [
+        item.model_copy(update={"same_text_as": copies[item.url]})
+        if item.url in copies
+        else item
+        for item in reports
+    ]
 
 
 def story_words(text: str) -> list[str]:
@@ -280,26 +360,52 @@ def group_stories(headlines: list[Headline]) -> list[Story]:
 
 
 class NewsDesk:
-    """Reads every outlet's science feeds and keeps the grouped result for a while.
+    """Reads every outlet's science feeds and groups what they report.
 
-    One desk serves an application: the list is fetched at most once per
-    ``[limits].feed_cache_seconds`` unless a refresh is asked for. Its requests
-    use the bounded fetcher, with robots rules, size limits, and timeouts, and a
-    request budget of its own rather than a conversation's.
+    One desk serves an application. Without a store the list is read at most
+    once per ``[limits].feed_cache_seconds`` and kept in memory. With a store,
+    feeds are read only when a refresh is asked for: each refresh adds the
+    reports it finds, and the list is built from what the store holds for the
+    period asked about. Requests use the bounded fetcher, with robots rules,
+    size limits, and timeouts, and a request budget of their own rather than a
+    conversation's.
     """
 
-    def __init__(self, settings: Settings, registry: SourceRegistry) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        registry: SourceRegistry,
+        store: NewsStore | None = None,
+    ) -> None:
         self.settings = settings
         self.registry = registry
+        self.store = store
+        self.job: FetchJob | None = None
+        self._task: asyncio.Task[None] | None = None
         self._news: News | None = None
+        self._problems: tuple[str, ...] = ()
         self._lock = asyncio.Lock()
 
     def outlets(self) -> tuple[Source, ...]:
         return tuple(s for s in self.registry.list() if s.science_feeds)
 
-    async def news(self, *, refresh: bool = False) -> News:
-        """The current stories, read again when the kept list is old or on request."""
+    def _days(self, days: int | None) -> int:
+        return min(max(days or self.settings.sources.recent_days, 1), MAX_DAYS)
+
+    async def news(
+        self, *, refresh: bool = False, days: int | None = None, fill: bool = False
+    ) -> News:
+        """The stories of a period.
+
+        Without a store, read again when the kept list is old or on request.
+        With one, read only on ``refresh``, or with ``fill`` when the store has
+        never been filled, so that a question about the news has an answer.
+        """
         async with self._lock:
+            if self.store is not None:
+                if refresh or (fill and self.store.refreshed_at is None):
+                    await self._refresh_store()
+                return self._stored_news(self._days(days))
             kept = self._news
             age = self.settings.limits.feed_cache_seconds
             if (
@@ -311,8 +417,177 @@ class NewsDesk:
             self._news = await self._read()
             return self._news
 
+    async def _refresh_store(self) -> None:
+        assert self.store is not None
+        now = datetime.now(UTC)
+        headlines, problems = await self._headlines(now)
+        self._problems = tuple(problems)
+        self.store.add(
+            [
+                StoredReport(
+                    item.url,
+                    item.source_id,
+                    item.source,
+                    item.title,
+                    item.summary,
+                    item.published_at,
+                    item.feed,
+                    None,
+                    (),
+                    "",
+                )
+                for item in headlines
+            ],
+            now,
+        )
+
+    def _stored_headlines(self, days: int) -> tuple[list[Headline], dict[str, str]]:
+        """The store's reports of a period from enabled outlets, and their texts."""
+        assert self.store is not None
+        now = datetime.now(UTC)
+        enabled = {source.id: source for source in self.outlets()}
+        headlines = []
+        texts = {}
+        for item in self.store.reports(now - timedelta(days=days), now):
+            source = enabled.get(item.source_id)
+            if source is None:
+                continue
+            headlines.append(
+                Headline(
+                    source_id=item.source_id,
+                    source=source.name,
+                    title=item.title,
+                    url=item.url,
+                    summary=item.summary,
+                    published_at=item.published_at,
+                    readable="article" in source.capabilities,
+                    feed=item.feed,
+                    stored=item.text is not None,
+                    studies=item.studies,
+                )
+            )
+            if item.text is not None:
+                texts[item.url] = item.text
+        return headlines, texts
+
+    def _stored_news(self, days: int) -> News:
+        assert self.store is not None
+        headlines, texts = self._stored_headlines(days)
+        stories = [
+            story.model_copy(
+                update={"headlines": tuple(mark_copies(list(story.headlines), texts))}
+            )
+            if story.outlets > 1
+            else story
+            for story in group_stories(headlines)[: MAX_STORIES * 2]
+        ]
+        refreshed = self.store.refreshed_at
+        return News(
+            stories=tuple(stories),
+            fetched_at=refreshed or datetime.now(UTC),
+            days=days,
+            outlets=tuple(source.id for source in self.outlets()),
+            problems=self._problems,
+            kept=True,
+            refreshed_at=refreshed,
+            reports=len(headlines),
+            with_text=len(texts),
+        )
+
+    def plan(
+        self, scope: Literal["several", "all"], days: int | None = None
+    ) -> list[Headline]:
+        """The reports a bulk fetch would read: readable, and not yet tried.
+
+        ``several`` keeps to stories carried by more than one outlet, where the
+        text is needed to compare coverage; ``all`` takes every report.
+        """
+        if self.store is None:
+            raise InputError("Reports are not being kept in this launch.")
+        tried = {
+            item.url
+            for item in self.store.reports(
+                datetime.now(UTC) - timedelta(days=self._days(days)),
+                datetime.now(UTC),
+            )
+            if item.text is not None or item.problem
+        }
+        headlines, _ = self._stored_headlines(self._days(days))
+        wanted = [
+            item
+            for story in group_stories(headlines)
+            if scope == "all" or story.outlets > 1
+            for item in story.headlines
+            if item.readable and item.url not in tried
+        ]
+        return wanted[:MAX_FETCH]
+
+    def start_fetch(
+        self, scope: Literal["several", "all"], days: int | None = None
+    ) -> FetchJob:
+        """Begin reading the planned reports in the background of this launch."""
+        if self.job is not None and self.job.running:
+            raise InputError("A fetch is already running.")
+        wanted = self.plan(scope, days)
+        job = FetchJob(len(wanted), len({item.source_id for item in wanted}))
+        self.job = job
+        self._task = asyncio.create_task(self._fetch(job, wanted))
+        return job
+
+    def stop_fetch(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+
+    async def _fetch(self, job: FetchJob, wanted: list[Headline]) -> None:
+        assert self.store is not None
+        store = self.store
+        by_outlet: dict[str, list[Headline]] = {}
+        for item in wanted:
+            by_outlet.setdefault(item.source_id, []).append(item)
+        gate = asyncio.Semaphore(_PARALLEL)
+        chars = self.settings.limits.max_item_chars
+
+        async def outlet(reports: list[Headline]) -> None:
+            # An article costs a request, more if it redirects, and the
+            # outlet's robots file costs one.
+            limits = self.settings.limits.model_copy(
+                update={"max_http_requests": min(3 * len(reports) + 3, 100)}
+            )
+            async with gate, Fetcher(limits) as fetcher:
+                for position, item in enumerate(reports):
+                    if position:
+                        await asyncio.sleep(_PAUSE)
+                    now = datetime.now(UTC)
+                    try:
+                        page = await fetcher.get(item.url)
+                        text = parse_article(page, chars).text[:chars]
+                        store.keep_text(item.url, text, identifiers(page.body), now)
+                    except RetrievalError as exc:
+                        store.keep_problem(item.url, str(exc), now)
+                        job.failed += 1
+                        problem = f"{item.source}: {exc}"
+                        if problem not in job.problems:
+                            job.problems.append(problem)
+                    job.done += 1
+
+        try:
+            await asyncio.gather(*(outlet(reports) for reports in by_outlet.values()))
+        finally:
+            job.running = False
+
     async def _read(self) -> News:
         now = datetime.now(UTC)
+        headlines, problems = await self._headlines(now)
+        return News(
+            stories=tuple(group_stories(headlines)[:MAX_STORIES]),
+            fetched_at=now,
+            days=self.settings.sources.recent_days,
+            outlets=tuple(source.id for source in self.outlets()),
+            problems=tuple(problems),
+        )
+
+    async def _headlines(self, now: datetime) -> tuple[list[Headline], list[str]]:
+        """What every outlet's science feeds list now, and which could not be read."""
         days = self.settings.sources.recent_days
         gate = asyncio.Semaphore(_PARALLEL)
         outlets = self.outlets()
@@ -362,10 +637,4 @@ class NewsDesk:
 
         results = await asyncio.gather(*(one(source) for source in outlets))
         headlines = [item for found, _ in results for item in found]
-        return News(
-            stories=tuple(group_stories(headlines)[:MAX_STORIES]),
-            fetched_at=now,
-            days=days,
-            outlets=tuple(source.id for source in outlets),
-            problems=tuple(problem for _, problems in results for problem in problems),
-        )
+        return headlines, [problem for _, problems in results for problem in problems]

@@ -12,6 +12,7 @@ from sourcesift.core.store import ConversationInfo, SessionStore
 from sourcesift.errors import ConfigurationError, InputError
 from sourcesift.models import Request, Result
 from sourcesift.news import News, NewsDesk
+from sourcesift.newsstore import NewsStore
 from sourcesift.sources import BUILTIN_CATALOG, Source, SourceRegistry
 
 
@@ -45,6 +46,7 @@ class SourceSift:
         )
 
         self._desk: NewsDesk | None = None
+        self._store: NewsStore | None = None
         if any("query" in s.capabilities for s in self.settings.sources.custom):
             raise ConfigurationError("A configured source must offer a feed.")
         catalog = SourceRegistry((*BUILTIN_CATALOG, *self.settings.sources.custom))
@@ -81,18 +83,37 @@ class SourceSift:
             self.registry,
             save=self.settings.sessions.save if save is None else save,
             resume=resume,
-            news=self.news,
+            news=self._news_for_agent,
         )
 
-    async def news(self, *, refresh: bool = False) -> News:
-        """Recent science, health, and technology stories, grouped across outlets.
+    def keep_news(self, path: str | Path | None) -> None:
+        """Keep news reports in a store: a file at ``path``, or memory if None.
+
+        With a store the feeds are read only on a refresh, and reports stay
+        listed after their feeds have dropped them.
+        """
+        self._store = NewsStore(path)
+        self._desk = None
+
+    @property
+    def desk(self) -> NewsDesk:
+        """The news desk for the current catalog."""
+        if self._desk is None or self._desk.registry is not self.registry:
+            self._desk = NewsDesk(self.settings, self.registry, self._store)
+        return self._desk
+
+    async def news(self, *, refresh: bool = False, days: int | None = None) -> News:
+        """Science, health, and technology stories of a period, grouped across outlets.
 
         Reads the ``science_feeds`` of every enabled source; no model is called.
-        The list is kept for ``[limits].feed_cache_seconds`` unless ``refresh``.
+        Without a news store the list is kept for ``[limits].feed_cache_seconds``
+        unless ``refresh``; with one, feeds are read only on ``refresh``.
         """
-        if self._desk is None or self._desk.registry is not self.registry:
-            self._desk = NewsDesk(self.settings, self.registry)
-        return await self._desk.news(refresh=refresh)
+        return await self.desk.news(refresh=refresh, days=days)
+
+    async def _news_for_agent(self) -> News:
+        # A question about the news needs a list even before the first refresh.
+        return await self.desk.news(fill=True)
 
     def conversations(self) -> list[ConversationInfo]:
         """Saved conversations, most recently updated first."""
@@ -124,7 +145,7 @@ class SourceSift:
             self.settings,
             self.registry,
             artifacts=artifacts,
-            news=self.news,
+            news=self._news_for_agent,
         )
 
     def run_sync(

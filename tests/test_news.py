@@ -8,9 +8,7 @@ from pydantic import ValidationError
 from starlette.testclient import TestClient
 
 from sourcesift import AgentSettings, Limits, Settings, Source, SourceSift
-from sourcesift import news as news_module
 from sourcesift.news import Headline, News, NewsDesk, group_stories
-from sourcesift.retrieval.http import Page
 from sourcesift.retrieval.research import Research
 from sourcesift.retrieval.urls import RetrievalError
 from sourcesift.sources import BUILTIN_CATALOG, SourceRegistry
@@ -128,29 +126,10 @@ FEEDS = {
 
 
 @pytest.fixture
-def feeds(monkeypatch):
-    """Serve FEEDS to every desk fetcher; record requests and the budgets used."""
-    calls, budgets, served = [], [], dict(FEEDS)
-
-    class Fake:
-        def __init__(self, limits):
-            budgets.append(limits.max_http_requests)
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            return None
-
-        async def get(self, url):
-            calls.append(url)
-            body = served[url]
-            if isinstance(body, RetrievalError):
-                raise body
-            return Page(url, url, body.encode(), "application/rss+xml")
-
-    monkeypatch.setattr(news_module, "Fetcher", Fake)
-    return calls, budgets, served
+def feeds(desk_pages):
+    """The news desk's fetcher, serving FEEDS."""
+    desk_pages[2].update(FEEDS)
+    return desk_pages
 
 
 @pytest.mark.asyncio

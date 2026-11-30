@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator, Iterable
 from html import escape
 from importlib.resources import files
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from markdown_it import MarkdownIt
 from starlette.applications import Starlette
@@ -34,6 +34,7 @@ from sourcesift.core.session import Session
 from sourcesift.errors import InputError, SourceSiftError
 from sourcesift.export import export_artifact, export_formats
 from sourcesift.models import Artifact, Result, SessionEvent
+from sourcesift.news import MAX_DAYS
 from sourcesift.sources import Source
 
 MAX_SESSIONS = 8
@@ -235,8 +236,51 @@ class Api:
     async def news(self, request: Request) -> Response:
         """Recent science stories grouped across outlets; no model is called."""
         refresh = request.query_params.get("refresh") == "1"
-        news = await self.core.news(refresh=refresh)
+        news = await self.core.news(refresh=refresh, days=self._days(request))
         return JSONResponse(news.model_dump(mode="json"))
+
+    def _days(self, request: Request) -> int | None:
+        value = request.query_params.get("days", "")
+        if value and not (value.isdecimal() and 1 <= int(value) <= MAX_DAYS):
+            raise InputError(f"days must be a number from 1 to {MAX_DAYS}.")
+        return int(value) if value else None
+
+    def _scope(self, value: object) -> Literal["several", "all"]:
+        if value == "all":
+            return "all"
+        if value in ("several", None, ""):
+            return "several"
+        raise InputError("scope must be 'several' or 'all'.")
+
+    async def news_text(self, request: Request) -> Response:
+        """Plan, start, watch, or stop a bulk fetch of report text.
+
+        GET says what a fetch would read and how a running one is going; POST
+        starts one; DELETE stops it. Nothing is fetched without a POST.
+        """
+        desk = self.core.desk
+        if request.method == "DELETE":
+            desk.stop_fetch()
+        elif request.method == "POST":
+            body = await self._body(request)
+            days = body.get("days")
+            if days is not None and not (
+                isinstance(days, int) and 1 <= days <= MAX_DAYS
+            ):
+                raise InputError(f"days must be a number from 1 to {MAX_DAYS}.")
+            desk.start_fetch(self._scope(body.get("scope")), days)
+        plan = desk.plan(
+            self._scope(request.query_params.get("scope")), self._days(request)
+        )
+        return JSONResponse(
+            {
+                "plan": {
+                    "reports": len(plan),
+                    "outlets": len({item.source_id for item in plan}),
+                },
+                "job": desk.job.view() if desk.job else None,
+            }
+        )
 
     async def conversations(self, request: Request) -> Response:
         listed = self.core.conversations() if self.saving else []
@@ -419,6 +463,7 @@ def create_app(
         routes=[
             Route("/api/info", api.info),
             Route("/api/news", api.news),
+            Route("/api/news/text", api.news_text, methods=["GET", "POST", "DELETE"]),
             Route("/api/conversations", api.conversations),
             Route("/api/sessions", api.create_session, methods=["POST"]),
             Route(one, api.get_session, methods=["GET"]),

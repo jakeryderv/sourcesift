@@ -37,8 +37,16 @@ _LINKED_DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"'<>?#&,;]+", re.IGNORECASE)
 _ARXIV_ID = re.compile(
     r"arxiv(?:\.org/(?:abs|pdf|html)/|:\s?|\.)(\d{4}\.\d{4,5})", re.IGNORECASE
 )
-# Identifiers a page links that name the page's own parts, not a study.
-_NOT_A_STUDY = ("10.1101/gr.", "10.5555/", "10.1000/")
+# Identifiers that name a news article or a placeholder, not a study: outlets
+# that register DOIs for their own reports print them on every page.
+_NOT_A_STUDY = (
+    "10.5555/",
+    "10.1000/",
+    "10.1038/scientificamerican",
+    "10.1038/d41586",
+    "10.1126/science.z",
+    "10.64628/",
+)
 _ABSTRACT_CHARS = 1800
 # How long the candidate pool waits for any one index.
 _POOL_SECONDS = 8.0
