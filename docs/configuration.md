@@ -53,7 +53,6 @@ have a smaller context window. Requests and retrieved evidence are sent to the
 selected model through OpenRouter. Local configuration does not mean offline inference.
 
 ## Saved conversations
-## Saved conversations
 
 ```toml
 [sessions]
@@ -78,6 +77,11 @@ folder is readable by your user only. Credentials and
 settings are never saved. Files saved by version 0.6 (one `.json` file per
 conversation, directly in the directory) are left in place but are not listed or
 reopened.
+
+News reports are kept in `news.db`, a SQLite file beside the `sessions/`
+directory: each report a feed has listed, and its text once you have
+[fetched it](web.md#the-news-page). It is readable by your user only. Delete
+the file to start the news history again.
 
 ## Sources and freshness
 

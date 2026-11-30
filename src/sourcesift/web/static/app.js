@@ -490,27 +490,117 @@ async function send(prompt) {
 
 // ---- News: recent science stories, grouped across outlets -------------------
 
-const news = { data: null, view: "", loading: false, error: "" };
+const news = { data: null, view: "", loading: false, error: "", days: 0, text: null, timer: null };
+
+function newsQuery(extra = {}) {
+  const query = new URLSearchParams(extra);
+  if (news.days) query.set("days", String(news.days));
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}
 
 async function loadNews(refresh = false) {
   news.loading = true;
   news.error = "";
   renderNews();
   try {
-    news.data = await (await api(`/api/news${refresh ? "?refresh=1" : ""}`)).json();
+    news.data = await (await api(`/api/news${newsQuery(refresh ? { refresh: "1" } : {})}`)).json();
   } catch (error) { news.error = error.message; }
   news.loading = false;
   renderNews();
+}
+
+// Bulk fetch of report text: planned first, started only by its button, then
+// watched until it ends. news.text is { scope, plan, job } while its row is open.
+async function planText(scope) {
+  try {
+    const found = await (await api(`/api/news/text${newsQuery({ scope })}`)).json();
+    news.text = { scope, ...found };
+  } catch (error) { news.error = error.message; }
+  renderNews();
+  watchText();
+}
+
+function watchText() {
+  clearTimeout(news.timer);
+  if (!news.text?.job?.running) return;
+  news.timer = setTimeout(async () => {
+    const was = news.text;
+    if (!was) return;
+    try {
+      const found = await (await api(`/api/news/text${newsQuery({ scope: was.scope })}`)).json();
+      news.text = { scope: was.scope, ...found };
+    } catch { /* keep watching; the next poll may succeed */ }
+    if (news.text.job?.running) { renderNews(); watchText(); } else loadNews();
+  }, 1500);
+}
+
+async function changeText(method, scope) {
+  try {
+    const found = await (await api(`/api/news/text${newsQuery({ scope })}`, method === "POST" ? { method, body: { scope, days: news.days || null } } : { method })).json();
+    news.text = { scope, ...found };
+  } catch (error) { news.error = error.message; }
+  renderNews();
+  watchText();
+}
+
+function textRow(data) {
+  const row = el("div", { class: "news-bar news-text" });
+  const state = news.text;
+  const job = state?.job;
+  if (job?.running) {
+    row.append(el("span", { class: "muted small" }, `Reading reports: ${job.done} of ${job.total}${job.failed ? ` · ${job.failed} could not be read` : ""}`));
+    const stop = el("button", { type: "button", class: "ghost" }, "Stop");
+    stop.addEventListener("click", () => changeText("DELETE", state.scope));
+    row.append(stop);
+    return row;
+  }
+  row.append(el("span", { class: "muted small" }, `Full text kept for ${data.with_text} of ${data.reports} reports`));
+  if (!state) {
+    const open = el("button", { type: "button", class: "ghost" }, "Fetch full text…");
+    open.addEventListener("click", () => planText("several"));
+    row.append(open);
+    return row;
+  }
+  const scope = el("select", { "aria-label": "Which reports to fetch" });
+  for (const [value, label] of [["several", "Stories in several outlets"], ["all", "All stories"]]) {
+    const option = el("option", { value }, label);
+    option.selected = state.scope === value;
+    scope.append(option);
+  }
+  scope.addEventListener("change", () => planText(scope.value));
+  row.append(scope);
+  const count = state.plan.reports;
+  row.append(el("span", { class: "small" }, count ? `${count} report${count === 1 ? "" : "s"} from ${state.plan.outlets} outlet${state.plan.outlets === 1 ? "" : "s"}, one request each` : "Nothing left to fetch"));
+  const start = el("button", { type: "button", class: "primary" }, "Fetch");
+  start.disabled = !count;
+  start.addEventListener("click", () => changeText("POST", state.scope));
+  const cancel = el("button", { type: "button", class: "ghost" }, "Close");
+  cancel.addEventListener("click", () => { news.text = null; renderNews(); });
+  row.append(start, cancel);
+  if (job && !job.running) row.append(el("span", { class: "muted small" }, `Last fetch read ${job.done - job.failed} of ${job.total}${job.problems.length ? `; ${job.problems.join(" ")}` : ""}`));
+  return row;
 }
 
 // One readable report per outlet. Only outlet names from the catalog and links go
 // into the question: a headline is the outlet's text, not the reader's.
 function storyReports(story) {
   const first = new Map();
+  // A report that repeats another outlet's text is not a second account.
   for (const item of story.headlines) {
-    if (item.readable && safeUrl(item.url) && !first.has(item.source_id)) first.set(item.source_id, item);
+    if (item.readable && !item.same_text_as && safeUrl(item.url) && !first.has(item.source_id)) first.set(item.source_id, item);
   }
   return [...first.values()].slice(0, 5);
+}
+
+function storyCopies(story) {
+  const seen = new Map();
+  for (const item of story.headlines) if (item.same_text_as && !seen.has(item.source)) seen.set(item.source, item.same_text_as);
+  return [...seen].filter(([name, other]) => name !== other);
+}
+
+function studyUrl(name) {
+  return name.startsWith("arXiv:") ? `https://arxiv.org/abs/${encodeURIComponent(name.slice(6))}` : `https://doi.org/${encodeURI(name)}`;
 }
 
 function storyPrompt(story) {
@@ -521,7 +611,8 @@ function storyPrompt(story) {
     ? `Compare how ${listed} report this story, then set their claims beside the research literature.`
     : `Read this report from ${listed} and set its claims beside the research literature.`;
   const unread = [...new Set(story.headlines.filter((item) => !item.readable).map((item) => item.source))];
-  const note = unread.length ? `\n${unread.join(" and ")} also reported it, but only as a feed summary that cannot be read here.` : "";
+  let note = unread.length ? `\n${unread.join(" and ")} also reported it, but only as a feed summary that cannot be read here.` : "";
+  for (const [name, other] of storyCopies(story)) note += `\n${name} carries the same text as ${other} and is not listed.`;
   return `${lead}\n${reports.map((item) => `- ${item.source}: ${item.url}`).join("\n")}${note}`;
 }
 
@@ -558,6 +649,19 @@ function storyCard(story) {
     outlets.append(el("a", { class: "outlet", href: url, target: "_blank", rel: "noopener noreferrer", title: item.title }, item.source));
   }
   card.append(outlets);
+  // From the kept text, with no model: studies the reports' pages link, and
+  // outlets carrying one text.
+  const studies = [...new Set(story.headlines.flatMap((item) => item.studies || []))].slice(0, 3);
+  const copies = storyCopies(story);
+  if (studies.length || copies.length) {
+    const facts = el("div", { class: "story-facts" });
+    if (studies.length) {
+      facts.append(el("span", { class: "badge" }, "Links a study"));
+      for (const name of studies) facts.append(el("a", { href: studyUrl(name), target: "_blank", rel: "noopener noreferrer" }, name));
+    }
+    for (const [name, other] of copies) facts.append(el("span", { class: "muted" }, `${name} carries ${other}'s text`));
+    card.append(facts);
+  }
   if (reports.length) {
     const label = reports.length > 1 ? "Compare coverage and research" : "Check against research";
     const open = el("button", { type: "button", class: "story-open" }, label);
@@ -574,6 +678,14 @@ function renderNews() {
   if (!root) return;
   root.replaceChildren();
   const data = news.data;
+  if (data?.kept && !data.refreshed_at && !news.loading) {
+    // Feeds are read only when asked: nothing has been read into the store yet.
+    root.append(el("p", { class: "muted" }, news.error || `No news has been read yet. Refresh reads the science feeds of ${data.outlets.length} outlets and keeps what they list.`));
+    const first = el("button", { type: "button", class: "primary" }, "Refresh");
+    first.addEventListener("click", () => loadNews(true));
+    root.append(first);
+    return;
+  }
   if (!data) {
     root.append(el("p", { class: "muted" }, news.error || "Reading the news feeds…"));
     if (news.error) {
@@ -593,13 +705,25 @@ function renderNews() {
     bar.append(tab);
   }
   bar.append(el("span", { class: "grow" }));
-  const status = news.loading ? "Reading the feeds…" : `${data.outlets.length} outlets · last ${data.days} days · read ${formatWhen(data.fetched_at)}`;
+  const status = news.loading ? "Reading…" : data.kept ? `${data.outlets.length} outlets · feeds read ${formatWhen(data.fetched_at)}` : `${data.outlets.length} outlets · last ${data.days} days · read ${formatWhen(data.fetched_at)}`;
   bar.append(el("span", { class: "muted small" }, status));
-  const refresh = el("button", { type: "button", class: "ghost" }, "Refresh");
+  if (data.kept) {
+    // Kept reports outlast their feeds, so a longer period can be shown.
+    const period = el("select", { "aria-label": "Period shown" });
+    for (const days of [...new Set([1, 3, 7, 14, 30, 90, data.days])].sort((a, b) => a - b)) {
+      const option = el("option", { value: String(days) }, days === 1 ? "Last day" : `Last ${days} days`);
+      option.selected = days === data.days;
+      period.append(option);
+    }
+    period.addEventListener("change", () => { news.days = Number(period.value); news.text = null; loadNews(); });
+    bar.append(period);
+  }
+  const refresh = el("button", { type: "button", class: "ghost", title: "Read the outlets' feeds again" }, "Refresh");
   refresh.disabled = news.loading;
   refresh.addEventListener("click", () => loadNews(true));
   bar.append(refresh);
   root.append(bar);
+  if (data.kept) root.append(textRow(data));
   const stories = (view === "shared" ? shared : latest).slice(0, 40);
   if (!stories.length) root.append(el("p", { class: "muted" }, "No story is carried by more than one outlet right now; see Latest."));
   for (const story of stories) root.append(storyCard(story));

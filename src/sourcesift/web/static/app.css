@@ -112,6 +112,15 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height:
 .news { margin-top: 22px; }
 .news-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
 .news-tab[aria-pressed="true"] { background: var(--surface-2); color: var(--text-primary); }
+.news-bar select {
+  font: inherit; font-size: 13px; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px;
+}
+.news-bar .small { margin: 0; }
+.news-text { margin-bottom: 8px; }
+.news-text button { font-size: 13px; padding: 4px 10px; }
+.story-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+.story-facts a { color: var(--text-secondary); overflow-wrap: anywhere; }
 .story { padding: 14px 0; border-top: 1px solid var(--grid); }
 .story h3 { font-size: 16px; line-height: 1.35; }
 .story-summary {

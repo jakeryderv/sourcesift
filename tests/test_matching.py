@@ -118,6 +118,12 @@ def test_identifiers_are_read_from_links_and_text():
         "arXiv:2510.20765",
     ]
     assert identifiers("No study is linked, only 10 percent.") == []
+    # Outlets that register DOIs for their own reports print them on every page.
+    own = (
+        "10.1038/scientificamerican122026-7yCBja7L 10.1038/d41586-026-00001-1 "
+        "10.1126/science.zabc123 10.64628/AAI.a3yyj7sqq 10.1126/science.adk1234"
+    )
+    assert identifiers(own) == ["10.1126/science.adk1234"]
     assert len(identifiers(" ".join(f"10.1000{n}/a{n}" for n in range(9)))) == 4
 
 

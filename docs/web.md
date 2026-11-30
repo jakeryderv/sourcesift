@@ -56,9 +56,35 @@ the source list, and closes with **Close**.
 
 ## The news page
 
-A new chat shows recent science, health, and technology stories from 21 outlets,
+A new chat shows science, health, and technology stories from 21 outlets,
 [grouped](research.md#science-news-across-outlets) when several outlets report
 the same story. Building the list calls no model.
+
+Reports are kept on your computer, and the outlets are contacted only when you
+ask:
+
+- **Refresh** reads the outlets' feeds and adds what they list to the kept
+  reports. Nothing is read when the page opens; the first time, the page says so
+  and offers the button. A question in the chat about the news reads the feeds
+  once if they have never been read.
+- **Period** chooses how far back the list goes, up to 90 days. Feeds hold only
+  the last few days, so the history is whatever your refreshes have collected.
+- **Fetch full text…** reads the reports themselves. It first shows how many
+  reports from how many outlets it would request, for stories in several
+  outlets or for all stories; nothing is requested until you press **Fetch**.
+  Each report is requested once, an outlet's reports a second apart, at most 300
+  in one run, following each outlet's robots rules. Progress is shown, and
+  **Stop** ends it.
+
+With a report's text kept, the page shows two things with no model involved:
+
+- **Links a study**: DOIs and arXiv numbers the report's page links. They are
+  what the page links, not a check that the study is the one reported.
+- **One text in two outlets**: when most of a report's text matches an earlier
+  report of the same story from another outlet, usually one agency's copy. Such
+  a report is left out of the comparison, and the question says so.
+
+Each story:
 
 - **In several outlets** lists the stories carried by more than one outlet, the
   most widely carried first. **Latest** lists everything, newest first.
@@ -66,10 +92,10 @@ the same story. Building the list calls no model.
   a new tab.
 - **Compare coverage and research** starts the chat on that story: the agent
   reads one report from each outlet (up to five), says what they agree on and
-  where they differ, then searches the
-  [research literature](research.md#research-literature) and says how the
-  story's claims relate to it. A story from one outlet offers **Check against
-  research** instead. The chat is named after the story.
+  where they differ, then finds the
+  [research behind it](research.md#the-research-behind-a-report) and says how
+  the story's claims relate to it. A story from one outlet offers **Check
+  against research** instead. The chat is named after the story.
 - The question that is sent holds only outlet names and links, never a headline,
   so an outlet's wording cannot pass as your instruction.
 - Outlets that allow only their feed to be read (The New York Times, Science)
@@ -77,8 +103,6 @@ the same story. Building the list calls no model.
 - You can also ask in the chat, for example "what are outlets saying about the
   asteroid images, and do they agree?". The agent scans the same list, reads
   the reports it needs, and compares them.
-- **Refresh** reads the feeds again; otherwise the list is reused for ten
-  minutes.
 
 A run of this kind is longer than an ordinary question: one tested story with
 five outlets took about a minute and 27,000 input tokens.
@@ -117,8 +141,8 @@ A saved conversation contains your prompts, the answers, and retrieved text, so
 the folder is readable only by you.
 
 Reloading the page keeps the open conversation. Start with `--no-save` to keep
-conversations in memory only; they are gone when the server stops, and the list
-on the left stays empty.
+conversations and news reports in memory only; they are gone when the server
+stops, and the list on the left stays empty.
 
 ## Access and privacy
 

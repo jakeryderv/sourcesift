@@ -81,6 +81,7 @@ def web(
 
     import uvicorn
 
+    from sourcesift.core.store import default_sessions_path
     from sourcesift.web.server import create_app
 
     overrides = {}
@@ -98,8 +99,15 @@ def web(
         raise InputError(f"Port {port} is not available; choose another.") from None
     port = listener.getsockname()[1]
     token = secrets.token_urlsafe(24)
+    core = SourceSift(settings)
+    # News reports are kept beside the conversations, or in memory with --no-save.
+    core.keep_news(
+        (settings.sessions.directory or default_sessions_path()).parent / "news.db"
+        if save
+        else None
+    )
     application = create_app(
-        SourceSift(settings),
+        core,
         token=token,
         hosts=(f"127.0.0.1:{port}", f"localhost:{port}"),
         save=save,

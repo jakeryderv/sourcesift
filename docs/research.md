@@ -51,8 +51,8 @@ Custom source definitions use the same adapters; see
 ## Science news across outlets
 
 Every outlet above declares `science_feeds`: the feeds of its science, health,
-and technology reporting, up to four of them. `app.news()` and the web app's news page
-read them all and group the headlines into stories.
+and technology reporting, up to four of them. The web app's news page reads
+them all, when asked to, and groups the headlines into stories.
 
 - **No model is involved.** Two headlines from different outlets are one story
   when the words of their titles and summaries are similar enough, with words
@@ -61,13 +61,19 @@ read them all and group the headlines into stories.
 - **Order.** Stories carried by the most outlets come first, then the newest.
   A feed says what is recent, not what matters, so the number of outlets is the
   only signal of importance there is.
-- **Window.** Headlines from the last `[sources].recent_days` days (7 by
-  default), up to 25 from each feed, and at most 80 stories. Undated entries
-  and regular features such as deal round-ups, podcasts, and quizzes are left
-  out.
-- **Kept for a while.** The list is read again after
-  `[limits].feed_cache_seconds`, or on request. Reading it has a request budget
-  of its own and does not use a conversation's.
+- **Window.** Each read takes headlines from the last `[sources].recent_days`
+  days (7 by default), up to 25 from each feed. Undated entries and regular
+  features such as deal round-ups, podcasts, and quizzes are left out.
+- **Kept, and read only on request.** The web app keeps every report a feed has
+  listed in a local file and reads the feeds only when **Refresh** is pressed,
+  so the list can cover up to 90 days of what has been collected. Reading has
+  a request budget of its own and does not use a conversation's.
+- **Text, when fetched.** A manual bulk fetch reads reports in full; see
+  [the news page](web.md#the-news-page). From the kept text the application
+  notes the DOIs and arXiv numbers a report's page links, leaving out DOIs
+  that outlets register for their own articles, and marks a report whose text
+  mostly repeats an earlier one from another outlet (half or more of its
+  four-word phrases), as outlets often publish one agency's copy.
 
 In a conversation the model reaches the same list through the `science_news`
 tool, optionally with topic words. Each listed report becomes evidence of the
