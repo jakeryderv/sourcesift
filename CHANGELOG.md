@@ -2,6 +2,26 @@
 
 Release Please maintains this file through reviewed release PRs.
 
+## [0.10.0](https://github.com/jakeryderv/sourcesift/compare/v0.9.0...v0.10.0) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* make the web app the only interface ([#71](https://github.com/jakeryderv/sourcesift/issues/71))
+* trim to science news and the research literature ([#68](https://github.com/jakeryderv/sourcesift/issues/68))
+
+### Features
+
+* find the research behind a report with ranking and decisions ([#70](https://github.com/jakeryderv/sourcesift/issues/70)) ([76001f8](https://github.com/jakeryderv/sourcesift/commit/76001f89db6ab53483852a7599c6833e357fed23))
+* keep news reports locally with manual refresh and bulk text fetch ([#73](https://github.com/jakeryderv/sourcesift/issues/73)) ([5bbf421](https://github.com/jakeryderv/sourcesift/commit/5bbf42130fb56cecd691b3b2a3c3ae53b24e02e3))
+* preview a cited source beside its citation number ([#72](https://github.com/jakeryderv/sourcesift/issues/72)) ([cc24fa9](https://github.com/jakeryderv/sourcesift/commit/cc24fa9918ce140995a900db5d0998111d2d60da))
+
+
+### Refactoring
+
+* make the web app the only interface ([#71](https://github.com/jakeryderv/sourcesift/issues/71)) ([78ca371](https://github.com/jakeryderv/sourcesift/commit/78ca371bfefa0e9c2cb5f6ea1cf4841485480e13))
+* trim to science news and the research literature ([#68](https://github.com/jakeryderv/sourcesift/issues/68)) ([68acff0](https://github.com/jakeryderv/sourcesift/commit/68acff0d3bf9fe4947278da1512012621caedf03))
+
 ## [0.9.0](https://github.com/jakeryderv/sourcesift/compare/v0.8.0...v0.9.0) (2026-11-29)
 
 
