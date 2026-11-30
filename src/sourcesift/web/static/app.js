@@ -61,7 +61,7 @@ function linkCitations(root) {
     const fragment = document.createDocumentFragment();
     parts.forEach((part, i) => {
       if (i % 2 === 0) { if (part) fragment.append(part); return; }
-      fragment.append(el("button", { type: "button", class: "cite", "data-cite": part, title: state.references.get(part)?.title ?? part }, part.slice(1)));
+      fragment.append(el("button", { type: "button", class: "cite", "data-cite": part, "aria-expanded": "false", "aria-haspopup": "dialog", title: state.references.get(part)?.title ?? part }, part.slice(1)));
     });
     node.replaceWith(fragment);
   }
@@ -87,6 +87,40 @@ function referenceItem(ref) {
   item.append(head, el("div", { class: "meta" }, meta.filter(Boolean).join(" · ")));
   for (const note of ref.limitations) item.append(el("div", { class: "meta" }, `Note: ${note}`));
   return item;
+}
+
+// ---- Citation preview: a small card beside the number that was clicked ----------
+
+function closePreview() {
+  const open = $("cite-preview");
+  if (!open) return;
+  const chip = document.querySelector('.cite[aria-expanded="true"]');
+  chip?.setAttribute("aria-expanded", "false");
+  open.remove();
+}
+
+function showPreview(chip) {
+  const already = chip.getAttribute("aria-expanded") === "true";
+  closePreview();
+  const ref = state.references.get(chip.dataset.cite);
+  if (already || !ref) { if (!ref) showEvidence(chip.dataset.cite); return; }
+  const card = el("div", { id: "cite-preview", role: "dialog", "aria-label": `Source ${ref.id.slice(1)}` });
+  card.append(referenceItem(ref));
+  // Retrieved text is set as text, never as markup.
+  if (ref.excerpt) card.querySelector(".item").append(el("p", { class: "excerpt" }, ref.excerpt));
+  const more = el("button", { type: "button", class: "ghost" }, "Show in evidence");
+  more.addEventListener("click", () => { closePreview(); showEvidence(ref.id); });
+  card.append(more);
+  document.body.append(card);
+  chip.setAttribute("aria-expanded", "true");
+  // Below the number when there is room, otherwise above; kept inside the window.
+  const at = chip.getBoundingClientRect();
+  const size = card.getBoundingClientRect();
+  const left = Math.max(8, Math.min(at.left, window.innerWidth - size.width - 8));
+  const below = at.bottom + 6 + size.height <= window.innerHeight - 8;
+  const top = below ? at.bottom + 6 : Math.max(8, at.top - 6 - size.height);
+  card.style.left = `${left + window.scrollX}px`;
+  card.style.top = `${top + window.scrollY}px`;
 }
 
 function flash(body, id) {
@@ -326,7 +360,7 @@ function showArtifact(id, version) {
 
 function fillTurn(node, turn, index) {
   const result = turn.result;
-  for (const ref of result.references) state.references.set(ref.id, ref);
+  for (const ref of result.references) state.references.set(ref.id, { ...ref, excerpt: turn.excerpts?.[ref.id] });
   const answer = el("div", { class: "answer" });
   setRendered(answer, turn.answer_html);
   node.append(answer);
@@ -724,10 +758,20 @@ document.addEventListener("click", (event) => {
   const chip = event.target.closest("[data-cite]");
   // Inside an artifact a citation points at that artifact's own reference list.
   if (chip?.closest("#panel")) flash($("panel-body"), chip.dataset.cite);
-  else if (chip) showEvidence(chip.dataset.cite);
+  else if (chip) showPreview(chip);
+  else if (!event.target.closest("#cite-preview")) closePreview();
   const card = event.target.closest("[data-artifact]");
   if (card) showArtifact(card.dataset.artifact, card.dataset.version);
 });
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !$("cite-preview")) return;
+  const chip = document.querySelector('.cite[aria-expanded="true"]');
+  closePreview();
+  chip?.focus();
+});
+// The card is placed against the page once; it would drift from its number.
+$("scroller").addEventListener("scroll", closePreview, { passive: true });
+window.addEventListener("resize", closePreview);
 $("btn-sources").addEventListener("click", showSources);
 $("btn-evidence").addEventListener("click", () => showEvidence());
 $("btn-artifacts").addEventListener("click", () => showArtifact(state.shown));

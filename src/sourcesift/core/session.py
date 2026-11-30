@@ -89,6 +89,21 @@ class Session:
         """Completed user prompts and validated results in order."""
         return tuple(self._turns)
 
+    def excerpts(self, limit: int = 320) -> dict[str, str]:
+        """The opening of each evidence item's text, by citation ID.
+
+        For a paper this is the start of its abstract, not its details line.
+        The text was retrieved from the web: show it as text, never as markup.
+        """
+        found = {}
+        for item in self._state.evidence.values():
+            text = item.text
+            if item.kind == "paper" and "Abstract: " in text:
+                text = text.split("Abstract: ", 1)[1]
+            text = " ".join(text.split())
+            found[item.id] = text[:limit].rstrip() + ("…" if len(text) > limit else "")
+        return found
+
     @property
     def evidence(self) -> tuple[Reference, ...]:
         """Evidence retained for citations so far, in citation-ID order, without text."""

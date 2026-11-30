@@ -111,11 +111,15 @@ class Guard:
         await self.app(scope, receive, with_headers)
 
 
-def _turn(prompt: str, result: Result) -> dict[str, Any]:
+def _turn(prompt: str, result: Result, excerpts: dict[str, str]) -> dict[str, Any]:
     return {
         "prompt": prompt,
         "result": result.model_dump(mode="json"),
         "answer_html": render_markdown(result.answer),
+        # The opening of each cited item's text, for the citation preview.
+        "excerpts": {
+            ref.id: excerpts[ref.id] for ref in result.references if ref.id in excerpts
+        },
     }
 
 
@@ -208,7 +212,10 @@ class Api:
             "title": session.title,
             "saved": session.saved_path is not None,
             "model": session.settings.agent.model,
-            "turns": [_turn(prompt, result) for prompt, result in session.turns],
+            "turns": [
+                _turn(prompt, result, session.excerpts())
+                for prompt, result in session.turns
+            ],
             "sources": _sources(session),
             "artifacts": _artifacts(session),
         }
@@ -303,7 +310,7 @@ class Api:
                 queue.put_nowait(
                     {
                         "event": "result",
-                        "turn": _turn(prompt, result),
+                        "turn": _turn(prompt, result, session.excerpts()),
                         "title": session.title,
                         "saved": session.saved_path is not None,
                         "save_error": session.save_error,
