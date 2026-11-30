@@ -226,7 +226,7 @@ The catalog had grown to cover any news; this round gave the project one job.
 - [x] Narrow the catalog to 21 science, health, and technology outlets; remove weather, Hacker News, and the politics, business, and world news sources.
 - [ ] Find the study a report cites and compare the report with that study.
 - [ ] Reduce the tokens a story comparison uses.
-- [ ] Add an evaluation for the comparison with research.
+- [x] Add an evaluation for the comparison with research (`scripts/story_eval.py`).
 
 ### Artifacts and one interactive interface
 

@@ -349,6 +349,24 @@ This evaluation incurs model usage and contacts public publishers. Two cases use
 a live model with synthetic unavailable/date/duplicate source fixtures. No other
 case substitutes publisher content. Default output is ignored `evaluation-results/`.
 
+### Reports compared with their study
+
+`scripts/story_eval.py` tests the comparison with research. Each of the fifteen
+cases in `evaluations/story-cases.json` is a news report and the DOI or arXiv
+number of the study it links. The agent gets the question the news page sends,
+and the run records whether that study reached the evidence and the answer, how
+many papers and searches it used, and its tokens and time.
+
+```sh
+uv run --locked --env-file .env python scripts/story_eval.py
+uv run --locked --env-file .env python scripts/story_eval.py --case phys-org-06
+```
+
+Cases are in three groups: the study is in Europe PMC or arXiv, the study is
+linked but in neither, and the report links no study. The reports were collected
+on 2026-11-29 and publishers can move or remove them. The measures are counts;
+whether an answer represents the study fairly still needs a person to read it.
+
 Records include the exact request/context, model/effort, selected sources, window,
 answer, references, evidence, elapsed time, and reported usage. Automatic selection
 and evidence-presence checks are smoke checks; fill in the separate human-review
