@@ -83,6 +83,7 @@ class Fetcher:
 
     Connections use a validated public IP with the original Host and TLS SNI.
     Keep-alive is disabled to avoid sharing an IP connection between hostnames.
+    A few requests may run at once, as the paper search asks several indexes.
     Every redirect is checked again, including its robots policy.
     """
 
@@ -93,7 +94,7 @@ class Fetcher:
         self.client = httpx.AsyncClient(
             timeout=limits.http_timeout_seconds,
             trust_env=False,
-            limits=httpx.Limits(max_connections=1, max_keepalive_connections=0),
+            limits=httpx.Limits(max_connections=6, max_keepalive_connections=0),
         )
 
     async def __aenter__(self) -> Self:

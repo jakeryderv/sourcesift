@@ -9,7 +9,7 @@ local web app, with a one-off CLI and a small Python interface.
 The model selects from registered source descriptions; Python retrieves and
 normalizes evidence, preserves provenance, and supplies references for the
 answer. The catalog holds 21 news outlets and a search of research papers in
-Europe PMC and arXiv. No source needs an API key.
+Europe PMC, arXiv, and OpenAlex. No source needs an API key.
 See [research and sources](research.md) for the catalog, freshness rules, and limits.
 Conversations run in `ssift web`, a local [web page](web.md) with saved chats and
 [artifacts](research.md#artifacts): documents with citations that

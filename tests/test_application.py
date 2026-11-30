@@ -76,6 +76,7 @@ def test_sync_async_and_usage(settings, install_model):
         assert "never answer news from" in info.instructions
         assert {tool.name for tool in info.function_tools} == {
             "research",
+            "find_research",
             "search_papers",
             "science_news",
             "read_article",

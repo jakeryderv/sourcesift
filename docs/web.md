@@ -75,8 +75,8 @@ the same story. Building the list calls no model.
 - **Refresh** reads the feeds again; otherwise the list is reused for ten
   minutes.
 
-A run of this kind is longer than an ordinary question: one tested story took
-about two minutes, six paper searches, and 116,000 input tokens.
+A run of this kind is longer than an ordinary question: one tested story with
+five outlets took about a minute and 27,000 input tokens.
 
 ## Artifacts
 

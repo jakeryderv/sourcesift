@@ -8,14 +8,16 @@ Python interface.
   grouped when several outlets report the same one.
 - **Outlets compared.** Pick a story and the agent reads each outlet's report and
   says what they agree on and where they differ.
-- **Set beside research.** It then searches papers in Europe PMC and arXiv and
+- **Set beside research.** It then finds the study a report describes and
+  related papers in Europe PMC, arXiv, and OpenAlex, and
   says how the story's claims relate to them: consistent, contradicted, not
   addressed, or overstated. It gives no true-or-false verdicts.
 
 Every claim carries a reference with its source and date, and missing evidence
 and access failures are disclosed. Papers are read by abstract only. The agent can
 write cited documents that export through [Quarto](https://quarto.org) when it
-is installed. No source needs an API key. The Python interface may change before
+is installed. No source needs an API key; a free OpenAlex key
+(`OPENALEX_API_KEY`) is optional and raises its daily limit. The Python interface may change before
 1.0.
 
 ## Project Documentation

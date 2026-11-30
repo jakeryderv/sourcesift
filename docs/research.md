@@ -81,14 +81,57 @@ be joined. An outlet that forbids automated reading in its robots rules is not
 in the catalog.
 
 ## Research literature
-### Research literature
 
-The `literature` source searches research papers so that a news report can be
-set beside the research it describes. One query goes to two public indexes that
-need no key: [Europe PMC](https://europepmc.org/) (journal articles and
-preprints, strongest in the life sciences) and
+Papers come from three public indexes: [Europe PMC](https://europepmc.org/)
+(journal articles and preprints, strongest in the life sciences),
 [arXiv](https://arxiv.org/) (preprints in physics, mathematics, computing, and
-related fields). Their results are merged, up to six papers a search.
+related fields), and [OpenAlex](https://openalex.org/) (papers in every field).
+None needs a key. OpenAlex allows about 100 searches a day from one address
+without one and about ten times that with a free key; see
+[configuration](configuration.md#research-literature).
+
+### The research behind a report
+
+To set a news report beside the research, the model calls `find_research` once
+with the report it has read and two or three searches. The application then
+does the finding, and the model writes from a short list:
+
+1. **Linked studies.** DOIs and arXiv numbers that the report's page names or
+   links are looked up exactly, in Europe PMC, then OpenAlex, or arXiv.
+2. **A wide pool.** Each search asks Europe PMC and OpenAlex for 25 papers; the
+   first also asks arXiv, and asks both of the others for reviews. The requests
+   run together and a search that takes more than eight seconds is left out
+   with a note. A pool is usually 100 to 150 papers.
+3. **Ranking.** An embedding model (`openai/text-embedding-3-small` through
+   OpenRouter) scores each abstract by how close it is to the report's text.
+4. **Decisions.** The 20 closest papers, the closest few reviews beyond them,
+   and every linked paper go to a decision model (`typesafe/jev-1.14` through
+   OpenRouter), which answers three fixed questions about each with a
+   probability: is this the study the report describes, does it bear on the
+   report's claims, and is it a review that gives the subject's background.
+5. **A short list.** Kept are one study (a linked paper the decision confirms,
+   else the most likely), up to four related papers, and up to two reviews.
+   Reviews are held to the looser background question, so an answer can give
+   the field's established view even when no review addresses the exact claim.
+   Only these become evidence; the model is told each one's role.
+
+Both small models return numbers only, so nothing written in a paper or a
+report can change what the application does next. Their thresholds are fixed at
+0.5. If ranking fails the pool keeps its search order; if the decisions fail
+the five closest papers are returned marked `unchecked`, and the answer's notes
+say that relevance was not checked. When the report links a study that no index
+holds, or none is confirmed, the reply says the study was not found and the
+model is told to say so.
+
+A report's text and paper abstracts are sent to the two small models through
+OpenRouter, as they are to the main model. One report costs about $0.002 for
+both.
+
+### Searching papers
+
+`search_papers` is a plain search for other questions: a topic with no report,
+a named paper, a follow-up. One query goes to Europe PMC and arXiv and their
+results are merged, up to six papers a search.
 
 | Parameter | Meaning |
 |---|---|
@@ -124,8 +167,8 @@ What this does not do:
 
 A `robots.txt` file tells crawlers which pages not to collect. Europe PMC and
 arXiv disallow crawlers on their API hosts while documenting those hosts for
-programs to call, so requests to exactly `www.ebi.ac.uk` and
-`export.arxiv.org` skip the robots check. Feeds, articles, discovery, and every
+programs to call, so requests to exactly `www.ebi.ac.uk`, `export.arxiv.org`,
+and `api.openalex.org` skip the robots check. Feeds, articles, discovery, and every
 other host are still checked, and address checks, size limits, timeouts, and the
 request budget apply to every request.
 
@@ -267,6 +310,16 @@ Cases are in three groups: the study is in Europe PMC or arXiv, the study is
 linked but in neither, and the report links no study. The reports were collected
 on 2026-11-29 and publishers can move or remove them. The measures are counts;
 whether an answer represents the study fairly still needs a person to read it.
+
+On 2026-11-29, with `openai/gpt-6.1-sol` at medium effort, the study was found
+and cited in all 13 cases that link one, including the four whose study is in
+neither Europe PMC nor arXiv. A run took one `find_research` call, a median of
+about 19,000 input tokens, and a median of 36 seconds. Before `find_research`,
+with the model searching by itself, the same cases took two to five searches, a
+median of about 49,000 input tokens, and 49 seconds, and missed some of the
+studies outside those two indexes. These are fifteen cases from one day, mostly
+from two outlets that link their studies; they show the lookup works, not how
+often an answer represents a study fairly.
 
 Each case's record (request, model and effort, answer, references, evidence,
 time, and usage) is written to `evaluation-results/story/`, which is not

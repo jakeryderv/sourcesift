@@ -1,19 +1,21 @@
-"""Research papers from Europe PMC and arXiv, searched together.
+"""Research papers from Europe PMC, arXiv, and OpenAlex.
 
 Europe PMC indexes journal articles and preprints, strongest in the life
 sciences; arXiv holds preprints in physics, mathematics, computing, and related
-fields. Both are public and need no key. Only what an index returns is read:
-a paper's details and abstract, never its full text.
+fields; OpenAlex indexes papers in every field. All are public and need no key;
+OpenAlex allows more requests a day with a free one. Only what an index returns
+is read: a paper's details and abstract, never its full text.
 """
 
+import asyncio
 import json
 import math
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Literal
-from urllib.parse import urlencode
+from urllib.parse import quote, unquote, urlencode
 
 import feedparser
 from pydantic import Field
@@ -25,8 +27,21 @@ from sourcesift.retrieval.urls import RetrievalError
 
 _EUROPE_PMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?"
 _ARXIV = "https://export.arxiv.org/api/query?"
+_OPENALEX = "https://api.openalex.org/works"
+_OPENALEX_FIELDS = (
+    "id,doi,display_name,publication_year,publication_date,type,authorships,"
+    "primary_location,cited_by_count,abstract_inverted_index,is_retracted"
+)
 _DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"<>]+", re.IGNORECASE)
+_LINKED_DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"'<>?#&,;]+", re.IGNORECASE)
+_ARXIV_ID = re.compile(
+    r"arxiv(?:\.org/(?:abs|pdf|html)/|:\s?|\.)(\d{4}\.\d{4,5})", re.IGNORECASE
+)
+# Identifiers a page links that name the page's own parts, not a study.
+_NOT_A_STUDY = ("10.1101/gr.", "10.5555/", "10.1000/")
 _ABSTRACT_CHARS = 1800
+# How long the candidate pool waits for any one index.
+_POOL_SECONDS = 8.0
 # Papers per search: a few read closely serve better than a long list.
 _PER_SEARCH = 6
 _ABSTRACT_ONLY = "Only the abstract was read, not the full paper."
@@ -96,6 +111,8 @@ class Paper:
     published_at: datetime | None = None
     publisher: str | None = None
     limitations: tuple[str, ...] = ()
+    # A review, systematic review, or meta-analysis, as the index labels it.
+    review: bool = False
 
 
 def json_object(page: Page) -> dict[str, object]:
@@ -284,6 +301,11 @@ def _europe_pmc_records(page: Page, limit: int) -> list[Paper]:
                 _day(item.get("firstPublicationDate")),
                 publisher=journal or "Europe PMC",
                 limitations=tuple(notes),
+                review=any(
+                    word in kind.casefold()
+                    for kind in types
+                    for word in ("review", "meta-analysis")
+                ),
             )
         )
     return records[:limit]
@@ -424,3 +446,244 @@ async def search_papers(
         if position < len(records)
     ]
     return merged[:limit], problems
+
+
+def identifiers(text: str | bytes, limit: int = 4) -> list[str]:
+    """DOIs and arXiv numbers a report names or links, in the order they appear.
+
+    A DOI is returned bare (``10.1038/...``) and an arXiv paper as
+    ``arXiv:2510.20765``. Whether one of them is the study the report describes
+    is decided afterwards, from the paper it leads to.
+    """
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", errors="replace")
+    text = unquote(text)
+    found: dict[str, str] = {}
+    for match in re.finditer(
+        f"{_ARXIV_ID.pattern}|{_LINKED_DOI.pattern}", text, re.IGNORECASE
+    ):
+        if match[1]:
+            name = f"arXiv:{match[1]}"
+        else:
+            name = match[0].rstrip(".)]}'")
+            for ending in (".pdf", "/full", "/abstract", "/pdf", "/epdf"):
+                name = name.removesuffix(ending)
+            preprint = re.fullmatch(
+                r"10\.48550/arxiv\.(\d{4}\.\d{4,5})", name, re.IGNORECASE
+            )
+            if preprint:
+                name = f"arXiv:{preprint[1]}"
+            elif name.casefold().startswith(_NOT_A_STUDY) or len(name) > 120:
+                continue
+        found.setdefault(name.casefold(), name)
+        if len(found) >= limit:
+            break
+    return list(found.values())
+
+
+def _openalex_address(path: str, options: dict[str, object], key: str | None) -> str:
+    return (
+        _OPENALEX + path + "?" + urlencode(options | ({"api_key": key} if key else {}))
+    )
+
+
+def _openalex_records(page: Page, limit: int) -> list[Paper]:
+    data = json_object(page)
+    results = data.get("results") if "results" in data else [data]
+    records: list[Paper] = []
+    for item in results if isinstance(results, list) else []:
+        if not isinstance(item, dict):
+            continue
+        title = plain_text(one_line(item.get("display_name"), 400)).rstrip(".")
+        link = one_line(item.get("doi") or item.get("id"), 300)
+        if not title or not link.startswith("https://"):
+            continue
+        kind = one_line(item.get("type"), 40).casefold()
+        preprint = kind == "preprint"
+        location = item.get("primary_location")
+        venue = location.get("source") if isinstance(location, dict) else None
+        journal = (
+            one_line(venue.get("display_name"), 200) if isinstance(venue, dict) else ""
+        )
+        year = one_line(item.get("publication_year"), 4)
+        people = item.get("authorships")
+        names = [
+            one_line(person["author"].get("display_name"), 80)
+            for person in (people if isinstance(people, list) else [])
+            if isinstance(person, dict) and isinstance(person.get("author"), dict)
+        ]
+        authors = ", ".join(n for n in names[:8] if n) + (
+            " et al" if len(names) > 8 else ""
+        )
+        index = item.get("abstract_inverted_index")
+        placed = sorted(
+            (position, str(word))
+            for word, positions in (index.items() if isinstance(index, dict) else [])
+            for position in (positions if isinstance(positions, list) else [])
+            if isinstance(position, int)
+        )
+        abstract = plain_text(" ".join(word for _, word in placed))[:_ABSTRACT_CHARS]
+        cited = number(item.get("cited_by_count"))
+        described = {"review": "Review", "preprint": "Preprint"}.get(
+            kind, "Journal article"
+        )
+        details = [
+            described
+            + (f" in {journal}" if journal else "")
+            + (f" ({year})" if year else "")
+            + ". "
+            + (
+                "Preprint, not peer reviewed."
+                if preprint
+                else "Published in a journal."
+            )
+        ]
+        if authors:
+            details.append(f"Authors: {authors}.")
+        if cited is not None:
+            details.append(f"Cited by {int(cited):,} works indexed by OpenAlex.")
+        details.append(f"Abstract: {abstract}" if abstract else "No abstract indexed.")
+        notes = [_ABSTRACT_ONLY if abstract else _NO_ABSTRACT]
+        if preprint:
+            notes.append(_PREPRINT)
+        if item.get("is_retracted") is True:
+            notes.append(_RETRACTED)
+        records.append(
+            Paper(
+                title,
+                link,
+                "\n".join(details),
+                page,
+                authors or None,
+                _day(item.get("publication_date")),
+                publisher=journal or "OpenAlex",
+                limitations=tuple(notes),
+                review=kind == "review",
+            )
+        )
+    return records[:limit]
+
+
+Get = Callable[[str], Awaitable[Page]]
+
+
+async def _openalex(
+    get: Get, path: str, options: dict[str, object], key: str | None, limit: int
+) -> list[Paper]:
+    """Ask OpenAlex; the key is in the address requested and in nothing kept."""
+    page = await get(_openalex_address(path, options, key))
+    shown = _openalex_address(path, options, None)
+    return _openalex_records(replace(page, requested_url=shown, url=shown), limit)
+
+
+async def lookup(identifier: str, get: Get, key: str | None = None) -> Paper | None:
+    """The paper a DOI or arXiv number names, or None when no index holds it."""
+    arxiv = re.fullmatch(r"arXiv:(\d{4}\.\d{4,5})", identifier, re.IGNORECASE)
+    if arxiv:
+        address = _ARXIV + urlencode({"id_list": arxiv[1], "max_results": 1})
+        return next(iter(_arxiv_records(await get(address), None, 1)), None)
+    if not _DOI.fullmatch(identifier):
+        return None
+    try:
+        address = _europe_pmc_url(LiteratureParams(query=identifier), 1)
+        found = _europe_pmc_records(await get(address), 1)
+    except RetrievalError:
+        found = []
+    if not found:
+        path = "/https://doi.org/" + quote(identifier, safe="/")
+        found = await _openalex(get, path, {"select": _OPENALEX_FIELDS}, key, 1)
+    return next(iter(found), None)
+
+
+async def candidates(
+    queries: list[str], get: Get, key: str | None = None, *, each: int = 25
+) -> tuple[list[Paper], list[str]]:
+    """A wide pool of papers for several searches, and which indexes failed.
+
+    Every search asks Europe PMC and OpenAlex; the first also asks arXiv, and
+    asks both of the others for reviews, so the pool holds background as well
+    as single studies. The requests run together, since Europe PMC takes
+    seconds to answer each. The pool is for ranking, not for reading: it is in
+    no order that means anything beyond each index's own.
+    """
+    searches: list[tuple[str, Callable[[], Awaitable[list[Paper]]]]] = []
+
+    def europe_pmc(params: LiteratureParams, limit: int):
+        async def ask() -> list[Paper]:
+            address = _europe_pmc_url(params, limit)
+            return _europe_pmc_records(await get(address), limit)
+
+        return ask
+
+    def arxiv(params: LiteratureParams, limit: int):
+        async def ask() -> list[Paper]:
+            address = _arxiv_url(params, limit)
+            if address is None:
+                return []
+            return _arxiv_records(await get(address), None, limit)
+
+        return ask
+
+    def openalex(words: str, limit: int, *, reviews: bool = False):
+        async def ask() -> list[Paper]:
+            options: dict[str, object] = {
+                "search": words,
+                "per-page": limit,
+                "select": _OPENALEX_FIELDS,
+            }
+            if reviews:
+                options["filter"] = "type:review"
+            return await _openalex(get, "", options, key, limit)
+
+        return ask
+
+    for position, query in enumerate(queries):
+        params = LiteratureParams(query=query)
+        words = " ".join(_words(query))
+        searches.append(("Europe PMC", europe_pmc(params, each)))
+        searches.append(("OpenAlex", openalex(words, each)))
+        if position == 0:
+            searches.append(("arXiv", arxiv(params, 15)))
+            reviews = params.model_copy(update={"kind": "reviews"})
+            searches.append(("Europe PMC", europe_pmc(reviews, 10)))
+            searches.append(("OpenAlex", openalex(words, 10, reviews=True)))
+    found: list[list[Paper]] = []
+    failed: dict[str, list[str]] = {}
+
+    async def within(ask: Callable[[], Awaitable[list[Paper]]]) -> list[Paper]:
+        # One slow index must not hold up the others' answers.
+        try:
+            async with asyncio.timeout(_POOL_SECONDS):
+                return await ask()
+        except TimeoutError:
+            raise RetrievalError("did not answer in time.") from None
+
+    answers = await asyncio.gather(
+        *(within(ask) for _, ask in searches), return_exceptions=True
+    )
+    for (name, _), answer in zip(searches, answers, strict=True):
+        if isinstance(answer, RetrievalError):
+            failed.setdefault(name, []).append(str(answer))
+        elif isinstance(answer, BaseException):
+            raise answer
+        else:
+            found.append(answer)
+    pool: list[Paper] = []
+    seen: set[str] = set()
+    for position in range(max((len(records) for records in found), default=0)):
+        for records in found:
+            if position < len(records):
+                paper = records[position]
+                marks = {_same(paper.title), paper.url.casefold()}
+                if not marks & seen:
+                    pool.append(paper)
+                seen |= marks
+    asked = [name for name, _ in searches]
+    problems = [
+        f"{name}: {reasons[0]}"
+        if len(reasons) == asked.count(name)
+        else f"{name}: {len(reasons)} of {asked.count(name)} searches failed "
+        f"({reasons[0].rstrip('.')})."
+        for name, reasons in failed.items()
+    ]
+    return pool, problems
