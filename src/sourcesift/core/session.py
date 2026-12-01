@@ -21,7 +21,7 @@ from sourcesift.artifacts import (
     save_artifacts,
     title_from,
 )
-from sourcesift.core.config import Settings
+from sourcesift.core.config import AgentSettings, Settings
 from sourcesift.core.store import SavedConversation, SavedTurn, SessionStore
 from sourcesift.errors import InputError
 from sourcesift.models import (
@@ -287,6 +287,24 @@ class Session:
         """Every catalog source with whether this conversation may use it."""
         enabled = {source.id for source in self.registry.list()}
         return tuple((source, source.id in enabled) for source in self._catalog.list())
+
+    def set_model(self, model: str, reasoning_effort: str | None) -> None:
+        """Use another OpenRouter model, or another effort, for later turns."""
+        if self.busy:
+            raise InputError("Finish or cancel the active turn before changing model.")
+        try:
+            agent = AgentSettings.model_validate(
+                {
+                    "model": model,
+                    "reasoning_effort": reasoning_effort,
+                    "api_key": self.settings.agent.api_key,
+                }
+            )
+        except ValidationError:
+            raise InputError(
+                "Give an OpenRouter model as provider/model, and an effort it accepts."
+            ) from None
+        self.settings = self.settings.model_copy(update={"agent": agent})
 
     def enable_sources(self, source_ids: Iterable[str]) -> None:
         """Limit later turns to these catalog sources; ``reset()`` restores all.

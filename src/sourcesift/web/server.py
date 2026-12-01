@@ -37,6 +37,7 @@ from sourcesift.models import Artifact, Result, SessionEvent
 from sourcesift.news import MAX_DAYS
 from sourcesift.retrieval.urls import hostname
 from sourcesift.sources import Source
+from sourcesift.web.catalog import ModelCatalog
 
 MAX_SESSIONS = 8
 MAX_BODY_BYTES = 1_048_576
@@ -177,6 +178,7 @@ class Api:
         # Open conversations by the key the page uses: a saved conversation's ID,
         # or a random one for a conversation kept in memory.
         self.sessions: dict[str, Session] = {}
+        self.catalog = ModelCatalog()
 
     async def _body(self, request: Request) -> dict[str, Any]:
         try:
@@ -215,6 +217,7 @@ class Api:
             "title": session.title,
             "saved": session.saved_path is not None,
             "model": session.settings.agent.model,
+            "reasoning_effort": session.settings.agent.reasoning_effort,
             "turns": [
                 _turn(prompt, result, session.excerpts())
                 for prompt, result in session.turns
@@ -385,6 +388,29 @@ class Api:
 
         return StreamingResponse(stream(), media_type="application/x-ndjson")
 
+    async def models(self, request: Request) -> Response:
+        """The OpenRouter models that can call tools, for the model picker."""
+        return JSONResponse({"models": await self.catalog.models(self.core.settings)})
+
+    async def put_model(self, request: Request) -> Response:
+        """Choose the model and effort for this conversation's later turns.
+
+        New conversations of this launch start with the same choice; the
+        configuration file is not changed.
+        """
+        session = self._session(request)
+        body = await self._body(request)
+        model, effort = body.get("model"), body.get("reasoning_effort")
+        if not isinstance(model, str) or not (
+            effort is None or isinstance(effort, str)
+        ):
+            raise InputError("Give a model, and an effort or null.")
+        session.set_model(model, effort)
+        self.core.settings = self.core.settings.model_copy(
+            update={"agent": session.settings.agent}
+        )
+        return JSONResponse({"model": model, "reasoning_effort": effort})
+
     async def get_sources(self, request: Request) -> Response:
         return JSONResponse({"sources": _sources(self._session(request))})
 
@@ -472,6 +498,8 @@ def create_app(
             Route(one, api.rename_session, methods=["PATCH"]),
             Route(one, api.delete_session, methods=["DELETE"]),
             Route(f"{one}/turns", api.run_turn, methods=["POST"]),
+            Route("/api/models", api.models),
+            Route(f"{one}/model", api.put_model, methods=["PUT"]),
             Route(f"{one}/sources", api.get_sources, methods=["GET"]),
             Route(f"{one}/sources", api.put_sources, methods=["PUT"]),
             Route(f"{one}/artifacts", api.keep_answer, methods=["POST"]),
