@@ -2,6 +2,24 @@
 
 Release Please maintains this file through reviewed release PRs.
 
+## [0.11.0](https://github.com/jakeryderv/sourcesift/compare/v0.10.0...v0.11.0) (2026-12-01)
+
+
+### Features
+
+* choose the model and effort in the page, and put the chat list away ([#77](https://github.com/jakeryderv/sourcesift/issues/77)) ([1e7e12b](https://github.com/jakeryderv/sourcesift/commit/1e7e12b3a6f1d0bf265a5969ac16fd5e35e9f3eb))
+* restyle the web app for reading news and answers ([#76](https://github.com/jakeryderv/sourcesift/issues/76)) ([ee57aad](https://github.com/jakeryderv/sourcesift/commit/ee57aad64fe6c46f2f3526d2e2b3f574718dec95))
+
+
+### Bug Fixes
+
+* reuse kept report text in a run and show grouped citations as chips ([#74](https://github.com/jakeryderv/sourcesift/issues/74)) ([ac764ea](https://github.com/jakeryderv/sourcesift/commit/ac764eac16ca319a3d16b21d0c4ff730c79f885c))
+
+
+### Documentation
+
+* state the effort the story evaluation ran at ([#78](https://github.com/jakeryderv/sourcesift/issues/78)) ([3e2acfe](https://github.com/jakeryderv/sourcesift/commit/3e2acfee634a4f09742a9434f2ded8dfd8a2a602))
+
 ## [0.10.0](https://github.com/jakeryderv/sourcesift/compare/v0.9.0...v0.10.0) (2026-11-30)
 
 
