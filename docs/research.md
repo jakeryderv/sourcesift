@@ -315,7 +315,7 @@ linked but in neither, and the report links no study. The reports were collected
 on 2026-11-29 and publishers can move or remove them. The measures are counts;
 whether an answer represents the study fairly still needs a person to read it.
 
-On 2026-11-29, with `openai/gpt-6.1-sol` at medium effort, the study was found
+On 2026-11-29, with `openai/gpt-6.1-sol` at the provider's default effort, the study was found
 and cited in all 13 cases that link one, including the four whose study is in
 neither Europe PMC nor arXiv. A run took one `find_research` call, a median of
 about 19,000 input tokens, and a median of 36 seconds. Before `find_research`,
