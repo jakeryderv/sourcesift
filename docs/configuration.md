@@ -164,8 +164,8 @@ and provider cost. Every numeric budget has an upper bound.
 
 ## Session limits
 
-Change the model or sources by restarting the server or creating a new
-application. A reset clears a conversation's completed history.
+The web app's [model picker](web.md#the-page) changes the model and effort for
+one launch; set `[agent]` values here to change what it starts with. A reset clears a conversation's completed history.
 
 | Setting under `[limits]` | Default | Meaning |
 |---|---:|---|

@@ -15,6 +15,7 @@
     </div>
     <button id="btn-new" type="button" class="with-icon"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>New chat</button>
   </div>
+  <input id="side-search" class="side-search" type="search" placeholder="Search chats" aria-label="Search chats" hidden>
   <div id="conversations" class="conversations"></div>
   <p id="side-note" class="muted side-note" hidden></p>
   <div class="side-foot">
@@ -23,9 +24,9 @@
 </nav>
 <main>
   <header class="bar">
-    <button id="btn-side" type="button" class="ghost" aria-label="Show or hide conversations">☰</button>
+    <button id="btn-side" type="button" class="ghost icon-button" aria-label="Show or hide conversations" title="Show or hide conversations (Ctrl+B)"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2" /><path d="M8 4v12" /></svg></button>
     <h2 id="title" class="title">New chat</h2>
-    <span id="model" class="model"></span>
+    <button id="model" type="button" class="model" aria-haspopup="dialog" aria-expanded="false" title="Choose the model and reasoning effort"></button>
     <span class="grow"></span>
     <button id="btn-artifacts" type="button" class="ghost" hidden>Artifacts</button>
     <button id="btn-sources" type="button" class="ghost">Sources</button>
@@ -36,6 +37,7 @@
   </div>
   <div class="dock">
     <div id="toast" class="toast" role="status" hidden></div>
+    <button id="btn-latest" type="button" class="latest" aria-label="Go to the latest answer" hidden><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4.5 10.5 10 16l5.5-5.5" /></svg></button>
     <form id="composer">
       <textarea id="prompt" rows="1" placeholder="Ask about a story, or paste a report's link…" aria-label="Your question"></textarea>
       <button id="send" type="submit" class="send" aria-label="Send">

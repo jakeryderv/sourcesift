@@ -30,7 +30,9 @@ The page has three parts.
 grouped by day, with the number of artifacts it holds. Click one to reopen it. Hover a row to rename or
 delete it; deleting asks once more, then removes the conversation and its
 artifact files. **New chat** starts a conversation with every source enabled. On
-a narrow window the list hides behind the ☰ button. **Theme** at the bottom
+a narrow window the list is hidden until the button at the top left is pressed;
+on a wide one the same button, or Ctrl+B, puts the list away and brings it
+back. With six or more chats a search field filters them by name. **Theme** at the bottom
 switches between the system's setting, light, and dark; the choice stays in
 that browser.
 
@@ -53,6 +55,15 @@ that browser.
   that reference. **Notes** lists what limits the answer.
 - A question started from the news page is shown as its task, the outlets as
   links, and which outlets were left out and why.
+- The model's name in the header opens the **model picker**: search the
+  OpenRouter models that can call tools, with prices per million tokens, or
+  type a full `provider/model` name. With an API key the list is your
+  account's, so models your privacy settings rule out are left off. **Reasoning
+  effort** sets how hard the model reasons; `default` leaves it to the
+  provider. The choice applies to this chat and to new chats until the app is
+  restarted; it does not change your configuration file.
+- `/` moves to the question box. When you have scrolled up in a long answer, a
+  round button above the box returns to the latest one.
 - **Copy** puts the answer's Markdown on the clipboard. **Keep as artifact**
   turns the answer into an artifact.
 - **Sources** lets you browse the catalog and choose which sources this chat may

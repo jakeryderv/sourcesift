@@ -355,3 +355,124 @@ def test_export_needs_quarto_and_reports_its_failures(served, monkeypatch, tmp_p
     monkeypatch.setattr(export_module, "quarto_path", lambda: str(tmp_path / "gone"))
     with pytest.raises(InputError, match="could not be started"):
         export_artifact(source, "pdf")
+
+
+def test_the_model_and_effort_can_be_chosen_for_a_conversation(served, monkeypatch):
+    import httpx
+
+    from sourcesift.web import catalog
+
+    client, _ = served
+    asked = []
+    listed = {
+        "data": [
+            {
+                "id": "b/talker",
+                "name": "Talker",
+                "supported_parameters": ["temperature"],
+            },
+            {
+                "id": "z/thinker",
+                "name": "Zed Thinker",
+                "context_length": 200000,
+                "pricing": {"prompt": "0.000002", "completion": "0.00001"},
+                "supported_parameters": ["tools", "reasoning"],
+            },
+            {
+                "id": "a/plain",
+                "name": "A Plain",
+                "pricing": {"prompt": "0", "completion": "x"},
+                "supported_parameters": ["tools"],
+            },
+            {"name": "No id", "supported_parameters": ["tools"]},
+        ]
+    }
+
+    class Client:
+        def __init__(self, **options):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, url, headers=None):
+            asked.append((url, bool(headers)))
+            if url.endswith("/user") and len(asked) == 1:
+                return httpx.Response(404, request=httpx.Request("GET", url))
+            if listed is None:
+                raise httpx.ConnectError("down")
+            return httpx.Response(200, json=listed, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(catalog.httpx, "AsyncClient", Client)
+    models = client.get("/api/models", headers=AUTH).json()["models"]
+    # Only models that can call tools, by name; the account's list first.
+    assert models == [
+        {
+            "id": "a/plain",
+            "name": "A Plain",
+            "context": None,
+            "input": 0.0,
+            "output": None,
+            "effort": False,
+        },
+        {
+            "id": "z/thinker",
+            "name": "Zed Thinker",
+            "context": 200000,
+            "input": 2.0,
+            "output": 10.0,
+            "effort": True,
+        },
+    ]
+    assert [url.rsplit("/", 1)[-1] for url, _ in asked] == ["user", "models"]
+    client.get("/api/models", headers=AUTH)
+    assert len(asked) == 2
+
+    session = client.post("/api/sessions", json={}, headers=AUTH).json()
+    assert (session["model"], session["reasoning_effort"]) == ("example/test", None)
+    path = f"/api/sessions/{session['id']}/model"
+    chosen = {"model": "z/thinker", "reasoning_effort": "high"}
+    assert client.put(path, json=chosen, headers=AUTH).json() == chosen
+    again = client.get(f"/api/sessions/{session['id']}", headers=AUTH).json()
+    assert (again["model"], again["reasoning_effort"]) == ("z/thinker", "high")
+    # A new conversation of this launch starts with the same choice.
+    other = client.post("/api/sessions", json={}, headers=AUTH).json()
+    assert (other["model"], other["reasoning_effort"]) == ("z/thinker", "high")
+    for bad in (
+        {"model": "no-slash", "reasoning_effort": None},
+        {"model": "z/thinker", "reasoning_effort": "extreme"},
+        {"model": 3},
+        {"model": "z/thinker", "reasoning_effort": 2},
+    ):
+        assert client.put(path, json=bad, headers=AUTH).status_code == 400
+    assert client.put(path, json=chosen).status_code == 403
+
+
+def test_a_model_list_that_cannot_be_read_is_reported(served, monkeypatch):
+    import httpx
+
+    from sourcesift.web import catalog
+
+    class Client:
+        def __init__(self, **options):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, url, headers=None):
+            raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(catalog.httpx, "AsyncClient", Client)
+    client, _ = served
+    failed = client.get("/api/models", headers=AUTH)
+    assert failed.status_code == 400
+    assert failed.json() == {
+        "error": "The model list could not be read from OpenRouter."
+    }

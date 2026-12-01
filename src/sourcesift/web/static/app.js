@@ -16,6 +16,8 @@ const state = {
   turns: 0,
   panel: null,
   shown: null,
+  model: "",
+  effort: null,
 };
 
 let toastTimer = 0;
@@ -855,6 +857,106 @@ function showNews() {
   if (news.data || news.loading) renderNews(); else loadNews();
 }
 
+// ---- Model: which OpenRouter model answers, and how hard it reasons -----------
+
+const EFFORTS = ["default", "minimal", "low", "medium", "high", "xhigh"];
+let modelList = null;
+
+function showModel(model, effort) {
+  state.model = model || "";
+  state.effort = effort || null;
+  const pill = $("model");
+  pill.textContent = model ? `${model.split("/").pop()}${effort ? ` · ${effort}` : ""}` : "Choose a model";
+  pill.title = model ? `${model} — choose the model and reasoning effort` : "Choose the model and reasoning effort";
+  pill.classList.toggle("unset", !model);
+}
+
+function closePicker() {
+  $("model-picker")?.remove();
+  $("model").setAttribute("aria-expanded", "false");
+}
+
+async function chooseModel(model, effort) {
+  if (state.busy) { toast("Stop the running answer before changing the model."); return; }
+  try {
+    const set = await (await api(sessionPath("/model"), { method: "PUT", body: { model, reasoning_effort: effort } })).json();
+    showModel(set.model, set.reasoning_effort);
+    toast(`Using ${set.model}${set.reasoning_effort ? ` at ${set.reasoning_effort} effort` : ""} for this chat and new ones`);
+  } catch (error) { toast(error.message); }
+}
+
+function price(model) {
+  if (model.input === null || model.output === null) return "";
+  if (!model.input && !model.output) return "free";
+  return `$${model.input} in · $${model.output} out`;
+}
+
+async function openPicker() {
+  if ($("model-picker")) { closePicker(); return; }
+  const pill = $("model");
+  const card = el("div", { id: "model-picker", role: "dialog", "aria-label": "Model and reasoning effort" });
+  const search = el("input", { type: "search", placeholder: "Search models, or type provider/model", "aria-label": "Search models" });
+  const list = el("div", { class: "model-list" });
+  const effort = el("div", { class: "segmented effort", role: "group", "aria-label": "Reasoning effort" });
+  const note = el("p", { class: "picker-note" }, "Prices are per million tokens. The choice applies to this chat and to new chats until the app is restarted.");
+  card.append(search, list, el("div", { class: "picker-label" }, "Reasoning effort"), effort, note);
+
+  function drawEffort() {
+    const known = modelList?.find((item) => item.id === state.model);
+    effort.replaceChildren();
+    for (const name of EFFORTS) {
+      const value = name === "default" ? null : name;
+      const button = el("button", { type: "button", class: "news-tab", "aria-pressed": String(state.effort === value) }, name);
+      button.disabled = !state.model || (known && !known.effort && value !== null);
+      button.addEventListener("click", async () => { await chooseModel(state.model, value); drawEffort(); });
+      effort.append(button);
+    }
+  }
+
+  function drawList() {
+    list.replaceChildren();
+    if (!modelList) { list.append(el("p", { class: "picker-note" }, "Reading the model list…")); return; }
+    const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const found = modelList.filter((item) => words.every((word) => `${item.id} ${item.name}`.toLowerCase().includes(word)));
+    // The model in use first, so it is visible without a search.
+    found.sort((a, b) => (b.id === state.model) - (a.id === state.model));
+    const typed = search.value.trim();
+    if (/^[^\s/]+\/\S+$/.test(typed) && !found.some((item) => item.id === typed)) found.unshift({ id: typed, name: `Use “${typed}”`, input: null, output: null });
+    for (const item of found.slice(0, 60)) {
+      const row = el("button", { type: "button", class: "model-row", "aria-current": String(item.id === state.model) });
+      row.append(el("span", { class: "name" }, item.name), el("span", { class: "price" }, price(item)), el("span", { class: "id" }, item.id));
+      row.addEventListener("click", async () => {
+        // An effort the new model does not take is dropped with the change.
+        await chooseModel(item.id, item.effort === false ? null : state.effort);
+        closePicker();
+      });
+      list.append(row);
+    }
+    if (!found.length) list.append(el("p", { class: "picker-note" }, "No model matches. Type a full provider/model name to use it anyway."));
+    else if (found.length > 60) list.append(el("p", { class: "picker-note" }, `${found.length - 60} more; search to narrow the list.`));
+  }
+
+  search.addEventListener("input", drawList);
+  document.body.append(card);
+  pill.setAttribute("aria-expanded", "true");
+  const at = pill.getBoundingClientRect();
+  card.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - card.offsetWidth - 8))}px`;
+  card.style.top = `${at.bottom + 6}px`;
+  drawList();
+  drawEffort();
+  search.focus();
+  if (!modelList) {
+    try {
+      modelList = (await (await api("/api/models")).json()).models;
+    } catch (error) {
+      list.replaceChildren(el("p", { class: "picker-note" }, `${error.message} Type a full provider/model name to use it.`));
+      modelList = [];
+      return;
+    }
+    if ($("model-picker") === card) { drawList(); drawEffort(); }
+  }
+}
+
 // ---- Conversations -----------------------------------------------------------
 
 function remember(key, value) {
@@ -872,8 +974,7 @@ function showConversation(data) {
   state.turns = 0;
   closePanel();
   $("title").textContent = data.title || "New chat";
-  $("model").textContent = data.model || "no model selected";
-  $("model").classList.toggle("unset", !data.model);
+  showModel(data.model, data.reasoning_effort);
   transcript.replaceChildren();
   // Known before the turns are drawn, so each can tell whether it was kept.
   state.artifacts = data.artifacts;
@@ -955,6 +1056,18 @@ function conversationRow(item) {
   return row;
 }
 
+// Show the chats whose name holds the words typed, and only headings with any.
+function filterConversations() {
+  const words = $("side-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  let heading = null;
+  for (const row of $("conversations").children) {
+    if (row.classList.contains("side-group")) { heading = row; row.hidden = true; continue; }
+    const name = row.querySelector(".conversation-title")?.textContent.toLowerCase() ?? "";
+    row.hidden = !words.every((word) => name.includes(word));
+    if (!row.hidden && heading) heading.hidden = false;
+  }
+}
+
 async function refreshConversations() {
   if (!state.saving) return;
   try {
@@ -968,6 +1081,8 @@ async function refreshConversations() {
       rows.push(conversationRow(item));
     }
     $("conversations").replaceChildren(...rows);
+    $("side-search").hidden = data.conversations.length < 6;
+    filterConversations();
     $("side-note").hidden = data.conversations.length > 0;
     $("side-note").textContent = "Saved chats appear here.";
     markCurrent();
@@ -1035,7 +1150,30 @@ $("btn-evidence").addEventListener("click", () => showEvidence());
 $("btn-artifacts").addEventListener("click", () => showArtifact(state.shown));
 $("panel-close").addEventListener("click", closePanel);
 $("btn-new").addEventListener("click", () => openConversation({}));
-$("btn-side").addEventListener("click", () => document.body.classList.toggle("side-open"));
+// The list of chats: an overlay on a narrow window, a column that can be put
+// away on a wide one. The wide choice stays in this browser.
+const narrow = window.matchMedia("(max-width: 1100px)");
+function toggleSidebar() {
+  if (narrow.matches) { document.body.classList.toggle("side-open"); return; }
+  const closed = document.body.classList.toggle("side-closed");
+  try { localStorage.setItem("sidebar", closed ? "closed" : "open"); } catch { /* lasts until reload */ }
+}
+try { document.body.classList.toggle("side-closed", localStorage.getItem("sidebar") === "closed"); } catch { /* shown */ }
+$("btn-side").addEventListener("click", toggleSidebar);
+$("side-search").addEventListener("input", filterConversations);
+$("model").addEventListener("click", openPicker);
+$("btn-latest").addEventListener("click", () => { scroller.scrollTop = scroller.scrollHeight; });
+scroller.addEventListener("scroll", () => { $("btn-latest").hidden = nearBottom() || !state.turns; }, { passive: true });
+document.addEventListener("keydown", (event) => {
+  const typing = event.target.closest?.("input, textarea, select, [contenteditable]");
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "b") { event.preventDefault(); toggleSidebar(); }
+  else if (event.key === "/" && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); $("prompt").focus(); }
+  else if (event.key === "Escape" && $("model-picker")) { closePicker(); $("model").focus(); }
+});
+document.addEventListener("click", (event) => {
+  if ($("model-picker") && !event.target.closest("#model-picker, #model")) closePicker();
+});
+window.addEventListener("resize", closePicker);
 
 // Theme: the system's unless one is chosen here; the choice stays in this browser.
 const THEMES = ["system", "light", "dark"];
